@@ -1,0 +1,31 @@
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --no-frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm test
+      - name: Integración opcional con Atlas aislado
+        env:
+          MONGO_URI: ${{ secrets.MONGO_TEST_URI }}
+          JWT_SECRET: ci-integration-secret-at-least-32-characters
+          RUN_INTEGRATION: "1"
+        run: |
+          if [ -z "$MONGO_URI" ]; then
+            echo "Sin MONGO_TEST_URI: integración omitida."
+            exit 0
+          fi
+          pnpm --filter @kb/backend test:integration

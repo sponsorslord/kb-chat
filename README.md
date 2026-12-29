@@ -1,0 +1,227 @@
+# KB Chat — frontend + backend, MongoDB Atlas
+
+SaaS de atención al cliente multi-tenant con un único almacén persistente: MongoDB Atlas.
+
+**Dos aplicaciones desplegables, un repositorio:** el frontend muestra la landing comercial, las páginas y chats de cada empresa, y el panel de operadores. El backend sirve REST, Socket.IO y tareas de notificación. No necesita Docker, Redis, almacenamiento externo de archivos ni procesos de base de datos locales.
+
+> Estado: código fuente inicial. La instalación y ejecución completas no están verificadas: el registro de npm no fue accesible desde la máquina de creación y todavía no se proporcionó una URL de Atlas. Consultar VALIDATION.md.
+
+## 1. Ejecutar localmente
+
+Requisitos: Node.js 22 LTS y pnpm 10.15.1. Crear un cluster de Atlas, un usuario de base de datos con acceso únicamente al proyecto, permitir la IP de la máquina que ejecuta el backend y obtener la URI de conexión. No usar credenciales reales directamente en el código ni compartirlas en texto.
+
+En la raíz del repositorio:
+
+```bash
+corepack enable
+corepack prepare pnpm@10.15.1 --activate
+cp .env.example .env
+# Generar el secreto JWT:
+openssl rand -hex 32
+```
+
+Editar **.env** con la URI real de Atlas y el secreto generado:
+
+```dotenv
+MONGO_URI=mongodb+srv://USUARIO:CONTRASENA@TU-CLUSTER.mongodb.net/kbchat?retryWrites=true&w=majority
+JWT_SECRET=TU_SECRETO_ALEATORIO
+```
+
+El nombre de la base es parte de la URI (por ejemplo, kbchat). El backend crea los índices necesarios al arrancar. MongoDB Atlas debe admitir transacciones de replica set, usadas para mensajes y recibos. No se requiere otra URL de base de datos. El resto de variables de desarrollo se encuentran preconfiguradas en .env.example.
+
+```bash
+pnpm install
+pnpm seed
+pnpm dev
+```
+
+O en dos terminales, si preferís separar los procesos:
+
+```bash
+pnpm dev:backend
+pnpm dev:frontend
+```
+
+| Aplicación                      | URL local                         |
+| ------------------------------- | --------------------------------- |
+| Web comercial                   | http://localhost:5173             |
+| Panel de operadores             | http://localhost:5173/app         |
+| Landing pública del tenant demo | http://localhost:5173/t/demo      |
+| Chat del tenant demo            | http://localhost:5173/t/demo/chat |
+| Salud del backend               | http://localhost:4000/api/health  |
+
+Credenciales del **seed de desarrollo**:
+
+- Empresa: demo
+- Owner: owner@demo.kb
+- Operadores: lucia@demo.kb, mateo@demo.kb
+- Contraseña: DemoPass2026!
+
+No usar esas credenciales ni ejecutar el seed de demo contra una base de producción. El seed es idempotente.
+
+Para comprobar el circuito, iniciar sesión como operador en el panel, abrir el chat público en otra pestaña, identificarse y enviar un mensaje. El operador debe verlo y poder responder. Probar también identificación después de recargar, adjuntos, asignación, etiquetas, notas privadas y cierre/reapertura.
+
+## 2. Estructura
+
+```text
+apps/
+  backend/        NestJS, REST, WebSockets, Mongoose, MongoDB Atlas
+  frontend/       React, Vite, Router, Zustand, TanStack Query
+    src/
+      dashboard/  Panel privado
+      customer/   Landing y chat público
+      marketing/  Web comercial
+packages/
+  shared-types/   DTO y eventos
+  validations/    Contratos de entrada (Zod)
+  ui/             Componentes y cliente API compartidos
+  config/         Configuración compartida (reservado)
+```
+
+El monorepo permite instalar y mantener versiones desde un solo lugar, pero **solo tiene dos apps**, cada una con su build y despliegue independiente. Los paquetes internos evitan duplicar contratos, validaciones e interfaz.
+
+## 3. Arquitectura simplificada
+
+### Datos, privacidad y autenticación
+
+MongoDB Atlas contiene tenants, operadores, clientes, conversaciones, mensajes, notas, sesiones, auditoría, metadata de archivos, suscripciones y trabajos de notificación. Los binarios también se guardan en Atlas mediante GridFS.
+
+La identidad del operador viene de una sesión JWT verificada en el backend. La del visitante usa una sesión segura persistente por tenant sin registro obligatorio. Cookies HttpOnly de acceso y refresh separadas por superficie; las del visitante llevan el slug para que visitar una segunda empresa no pierda la sesión de la primera. El backend nunca acepta tenantId del frontend como autoridad: verifica el actor contra MongoDB y valida los recursos por tenant. Notas internas y configuración privada no llegan al visitante.
+
+Contraseñas con bcrypt, access tokens cortos, refresh tokens aleatorios hasheados y rotados, permisos owner/admin/agent, CORS y control de origen, rate limiting y registro de acciones administrativas.
+
+### Tiempo real, presencia y asignaciones
+
+Socket.IO conserva sus rooms de tenant/cliente/operador. El servidor persiste y actualiza el mensaje dentro de una transacción, recién después emite mensaje/ACK. El índice único actor/conversación/clientMessageId protege reintentos. Se conserva historial, lectura/entrega, escritura y reconexión.
+
+**El backend está diseñado para UNA instancia de Node.js en esta primera versión.** Presencia online, conversaciones actualmente visualizadas y límites de frecuencia son datos efímeros en memoria, no se escriben en Atlas por cada heartbeat. Se reconstruyen con las reconexiones del navegador; no se pierden mensajes ni datos de negocio si reinicia el proceso. El limitador tiene un tamaño máximo y elimina ventanas vencidas.
+
+Asignación manual o automática a operadores disponibles en línea, con menor carga activa. Los datos y los estados de negocio siempre están persistidos en MongoDB.
+
+La capacidad de 1000 conexiones es un objetivo: debe medirse. Si luego hacen falta varias réplicas, se requerirá un adaptador de Socket.IO compatible con MongoDB y presencia/rate limits distribuidos. No levantar varias réplicas ahora: los eventos y el estado efímero no se comparten entre procesos.
+
+### Archivos: GridFS
+
+No se requiere R2 ni S3. La aplicación sube archivos a través de una ruta autenticada al backend, que transmite el contenido a GridFS en Atlas. Comprueba el tenant y la conversación, tamaño, extensión y cabecera del formato; limita el tamaño declarado y real y la cantidad de subidas concurrentes. La descarga se realiza mediante un endpoint privado que comprueba la pertenencia del adjunto al mensaje y conversación. Los archivos se sirven como attachment.
+
+El límite por archivo es 20 MiB, reducible con MAX_UPLOAD_BYTES. Formatos JPEG, PNG, WebP, GIF, PDF y TXT. GridFS divide los binarios en chunks y evita el límite de tamaño de un documento único de MongoDB. Conviene controlar el almacenamiento, transferencia y retención del cluster: actualmente no hay antivirus ni limpieza programada de adjuntos huérfanos ante caídas abruptas. Si el volumen de archivos se vuelve muy grande, se podría evaluar almacenamiento de objetos en otra etapa.
+
+### Notificaciones
+
+Opcional: Web Push con VAPID y service worker, sin servicios de cola externos. Generar claves con:
+
+```bash
+pnpm --filter @kb/backend exec web-push generate-vapid-keys
+```
+
+Configurar VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY y VAPID_SUBJECT. Un worker en el backend toma trabajos persistidos en una colección MongoDB usando un lease atómico, los procesa asíncronamente y reintenta hasta tres veces con backoff; los trabajos vencen por TTL. Es entrega al menos una vez (puede repetirse una notificación ante interrupciones; el browser agrupa por conversación). Evita notificar a destinatarios que tienen esa conversación abierta y enfocada. No usa otro motor de colas.
+
+Los mensajes funcionan aunque las notificaciones Web Push no estén configuradas. Nunca se simula una entrega.
+
+## 4. Despliegue sin Docker
+
+### Backend: Node.js nativo
+
+Puede ejecutarse como servicio Node en un hosting que admita procesos permanentes y WebSockets, o en un VPS con systemd/PM2 y un reverse proxy HTTPS. No desplegar la API como función serverless de corta duración.
+
+Build desde la raíz:
+
+```bash
+pnpm install
+pnpm build:backend
+pnpm start:backend
+```
+
+Configurar Node 22, una única instancia y reinicio automático, health check /api/health, WebSocket Upgrade y HTTPS. Usar las variables de entorno en el proveedor, nunca pegar secretos en el frontend. Ejemplo para producción:
+
+```dotenv
+NODE_ENV=production
+PORT=4000
+MONGO_URI=mongodb+srv://...
+JWT_SECRET=...
+ROOT_DOMAIN=ejemplo.com
+DASHBOARD_ORIGIN=https://app.ejemplo.com
+ALLOWED_ORIGINS=https://app.ejemplo.com,https://ejemplo.com
+TRUST_PROXY_HOPS=1
+```
+
+TRUST_PROXY_HOPS depende del proxy real; no confiar en cabeceras reenviadas desde Internet directamente. Permitir acceso en Atlas exclusivamente desde el backend y máquinas administrativas autorizadas. No publicar el URI en ninguna variable VITE_*.
+
+### Frontend: hosting estático (por ejemplo Vercel)
+
+```bash
+pnpm build:frontend
+# Resultado: apps/frontend/dist
+```
+
+Crear **un solo proyecto** frontend. Si se selecciona apps/frontend como Root Directory, permitir acceso a los packages del monorepo. Configurar:
+
+```dotenv
+VITE_API_URL=https://api.ejemplo.com
+VITE_ROOT_DOMAIN=ejemplo.com
+VITE_DASHBOARD_URL=https://app.ejemplo.com
+```
+
+Usar el mismo frontend para los tres tipos de dominio:
+
+| Host            | Servicio             |
+| --------------- | -------------------- |
+| ejemplo.com     | Frontend — marketing |
+| app.ejemplo.com | Frontend — dashboard |
+| *.ejemplo.com   | Frontend — tenant    |
+| api.ejemplo.com | Backend Node         |
+
+Añadir al proyecto frontend los dominios raíz, app y wildcard, y configurar DNS/HTTPS según el proveedor. Reservar api explícitamente para el backend. La SPA tiene fallback de rutas incluido. El frontend asigna las pantallas por hostname; el backend verifica los orígenes según tenant. Mantener ambos servicios en el mismo dominio registrable para las cookies seguras.
+
+Para usar un dominio de preview no incluido en el wildcard, configurar el dominio de desarrollo y las URLs permitidas; no relajar indiscriminadamente el CORS de producción. La landing actual es cliente-rendered con metadata dinámica, no SSR.
+
+### Primer tenant de producción
+
+En terminal autorizada del backend y con variables de producción cargadas:
+
+```bash
+SEED_TENANT=miempresa \
+SEED_TENANT_NAME="Mi Empresa" \
+SEED_OWNER_EMAIL=admin@miempresa.com \
+SEED_OWNER_PASSWORD='CONTRASENA-LARGA-UNICA' \
+pnpm seed
+```
+
+No hay alta pública autónoma ni facturación SaaS todavía. Desde el dashboard, el owner puede personalizar la página y crear operadores.
+
+## 5. Tests y verificación
+
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+Los tests unitarios no necesitan Atlas. Los tests de integración necesitan una base **separada** llamada kbchat_integration (incluir ese nombre en la URI; no usar producción).
+
+```bash
+MONGO_URI='mongodb+srv://.../kbchat_integration?retryWrites=true&w=majority' \
+RUN_INTEGRATION=1 \
+pnpm --filter @kb/backend test:integration
+```
+
+La suite cubre aislamiento de tenant, permisos, mensajes persistidos, ACK/idempotencia, lectura y asignación. Para CI, el secret MONGO_TEST_URI permite activar la integración sin instalar una base local.
+
+Para E2E usar un cluster/base de prueba con el seed demo, configurar MONGO_URI y JWT_SECRET en .env o variables de ejecución, y ejecutar:
+
+```bash
+pnpm seed
+pnpm exec playwright install chromium
+pnpm test:e2e
+```
+
+La prueba abre las dos superficies reales, envía mensajes, recarga historial, verifica notas privadas y adjunta un TXT por GridFS. No ejecutar sobre datos de producción.
+
+Carga: usar una base separada kbchat_load, iniciar el backend apuntando a esa URI y, en otra terminal con la misma URI/secret, ejecutar LOAD_CLIENTS=1000 pnpm load. El script mide confirmaciones, recepción y reconexiones de cinco tenants; no es un resultado de capacidad por adelantado.
+
+## 6. Antes de producción
+
+Instalar dependencias y generar pnpm-lock.yaml, verificar lint/typecheck/build, tests de integración y de navegador, adjuntos y push reales, y medir latencia y memoria. Hacer revisión de seguridad, backups y restauración de Atlas, retención/limpieza de archivos y auditoría, configuración TLS, observabilidad y rotación de claves.
+
+La simplificación permite empezar con menos servicios. Si la carga crece, migrar la coordinación efímera a un mecanismo distribuido sobre Atlas, evaluar una cola de notificaciones más robusta y separar almacenamiento de adjuntos solo si las métricas lo justifican.

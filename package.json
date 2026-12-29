@@ -1,0 +1,30 @@
+{
+  "name": "kb-chat",
+  "private": true,
+  "packageManager": "pnpm@10.15.1",
+  "scripts": {
+    "dev": "pnpm --parallel --filter './apps/*' dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint apps packages",
+    "test": "pnpm -r test",
+    "seed": "pnpm --filter @kb/backend seed",
+    "load": "pnpm --filter @kb/backend load",
+    "test:e2e": "playwright test",
+    "dev:backend": "pnpm --filter @kb/backend dev",
+    "dev:frontend": "pnpm --filter @kb/frontend dev",
+    "build:backend": "pnpm --filter @kb/backend build",
+    "build:frontend": "pnpm --filter @kb/frontend build",
+    "start:backend": "pnpm --filter @kb/backend start"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "eslint": "^9.35.0",
+    "@eslint/js": "^9.35.0",
+    "typescript-eslint": "^8.42.0",
+    "@playwright/test": "^1.55.0"
+  }
+}
