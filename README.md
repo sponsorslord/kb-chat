@@ -44,10 +44,10 @@ pnpm dev:frontend
 
 | Aplicación                      | URL local                         |
 | ------------------------------- | --------------------------------- |
-| Web comercial                   | http://localhost:5173             |
-| Panel de operadores             | http://localhost:5173/app         |
-| Landing pública del tenant demo | http://localhost:5173/t/demo      |
-| Chat del tenant demo            | http://localhost:5173/t/demo/chat |
+| Perfil público del tenant demo  | http://localhost:5173/            |
+| Chat del tenant demo            | http://localhost:5173/app         |
+| Panel de operadores (CRM)       | http://localhost:5173/app/admin   |
+| Web comercial                   | http://localhost:5173/marketing   |
 | Salud del backend               | http://localhost:4000/api/health  |
 
 Credenciales del **seed de desarrollo**:
@@ -140,8 +140,11 @@ PORT=4000
 MONGO_URI=mongodb+srv://...
 JWT_SECRET=...
 ROOT_DOMAIN=ejemplo.com
-DASHBOARD_ORIGIN=https://app.ejemplo.com
-ALLOWED_ORIGINS=https://app.ejemplo.com,https://ejemplo.com
+DASHBOARD_ORIGIN=https://ejemplo.com
+CUSTOMER_ORIGIN=https://ejemplo.com
+ALLOWED_ORIGINS=https://ejemplo.com
+DEFAULT_TENANT=demo
+CROSS_SITE_COOKIES=false
 TRUST_PROXY_HOPS=1
 ```
 
@@ -159,21 +162,26 @@ Crear **un solo proyecto** frontend. Si se selecciona apps/frontend como Root Di
 ```dotenv
 VITE_API_URL=https://api.ejemplo.com
 VITE_ROOT_DOMAIN=ejemplo.com
-VITE_DASHBOARD_URL=https://app.ejemplo.com
+VITE_DEFAULT_TENANT=demo
+VITE_DASHBOARD_URL=/app/admin
 ```
 
-Usar el mismo frontend para los tres tipos de dominio:
+El mismo frontend sirve el perfil principal en `/`, el chat en `/app` y el CRM en `/app/admin`. La web comercial queda en `/marketing`. Los enlaces antiguos `/t/demo` y `/t/demo/chat` redirigen a las nuevas rutas; los demás tenants conservan `/t/<slug>` y `/t/<slug>/chat`. Los subdominios dedicados siguen disponibles si se configuran sus orígenes correctamente.
 
-| Host            | Servicio             |
-| --------------- | -------------------- |
-| ejemplo.com     | Frontend — marketing |
-| app.ejemplo.com | Frontend — dashboard |
-| *.ejemplo.com   | Frontend — tenant    |
-| api.ejemplo.com | Backend Node         |
+| Host | Servicio |
+| --- | --- |
+| ejemplo.com | Frontend (perfil, chat y CRM) |
+| api.ejemplo.com | Backend Node |
 
-Añadir al proyecto frontend los dominios raíz, app y wildcard, y configurar DNS/HTTPS según el proveedor. Reservar api explícitamente para el backend. La SPA tiene fallback de rutas incluido. El frontend asigna las pantallas por hostname; el backend verifica los orígenes según tenant. Mantener ambos servicios en el mismo dominio registrable para las cookies seguras.
+Usar un dominio registrable común para las sesiones seguras. Para un frontend estático, configurar un rewrite `/*` a `/index.html` (no redirect).
 
-Para usar un dominio de preview no incluido en el wildcard, configurar el dominio de desarrollo y las URLs permitidas; no relajar indiscriminadamente el CORS de producción. La landing actual es cliente-rendered con metadata dinámica, no SSR.
+#### Render con URLs onrender.com
+
+En Render mantener Root Directory vacío para ambos servicios, y el frontend como Static Site con publish directory `apps/frontend/dist`. Configurar `VITE_ROOT_DOMAIN=localhost`, `VITE_DEFAULT_TENANT=demo`, `VITE_DASHBOARD_URL=/app/admin` y `VITE_API_URL` con la URL HTTPS del backend (sin `/api`). En el backend usar `ROOT_DOMAIN=localhost`, `DEFAULT_TENANT=demo` y poner la URL HTTPS exacta del frontend como `DASHBOARD_ORIGIN`, `CUSTOMER_ORIGIN` y `ALLOWED_ORIGINS`. Para dominios Render separados, activar `CROSS_SITE_COOKIES=true`: usa cookies Secure, HttpOnly y Partitioned, requiere navegador compatible con CHIPS. En un dominio propio común mantener `false`. No usar `onrender.com` como dominio wildcard de CORS.
+
+#### Edición del perfil
+
+Entrar como owner/admin a `/app/admin/settings`. Se pueden cambiar nombre, alias, textos, contacto, Telegram, logo, portada, avatar y hasta 9 fotos de galería con descripción. Las cargas JPG, PNG, WebP o AVIF de hasta 15 MB se redimensionan y convierten a JPEG (160 KB por imagen como máximo) en el navegador. MongoDB conserva las imágenes Base64 dentro de la configuración de la empresa; el backend verifica el formato, tamaño real y dimensiones. Guardar cambios para publicar. Los enlaces HTTPS existentes continúan siendo compatibles.
 
 ### Primer tenant de producción
 

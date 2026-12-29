@@ -6,6 +6,7 @@ import { spawn, ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { io, Socket } from "socket.io-client";
 import { env } from "./infrastructure/config";
+import { profileFixture, jpegDataUrl } from "./test-fixtures/profile";
 import {
   Tenant,
   User,
@@ -284,6 +285,22 @@ describe.runIf(run)("API y WebSockets con MongoDB y Socket.IO reales", () => {
       403,
     );
   });
+  it("el owner guarda una foto Base64 de más de 100 KB y se publica desde MongoDB", async () => {
+    const image = jpegDataUrl(profileFixture(100000));
+    const body = { name: "Tenant A", primaryColor: "#123456", secondaryColor: "#abcdef",
+      landingConfig: { title: "Perfil", description: "Hola", services: [], profile: {
+        avatarUrl: image, coverUrl: image, photos: [{ url: image, caption: "Foto de prueba" }],
+      } } };
+    const response = await request("/tenants/settings", "PATCH", body, a);
+    expect(response.status).toBe(200);
+    const saved = await Tenant.findById(tenantA).lean();
+    expect(saved?.landingConfig.profile.avatarUrl).toBe(image);
+    const publicResponse = await request("/tenants/public/" + slugA, "GET");
+    expect(publicResponse.status).toBe(200);
+    expect((await publicResponse.json()).landingConfig.profile.photos[0].url).toBe(image);
+    expect((await request("/tenants/settings", "PATCH", body, agent)).status).toBe(403);
+  });
+
   it("envía y recibe con ACK persistido, reintento idempotente y recibos", async () => {
     const staffSocket = await connect(a);
     const other = await connect(b);

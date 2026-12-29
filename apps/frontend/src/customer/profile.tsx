@@ -28,7 +28,7 @@ function ProfileAvatar({ name, source, demo }: { name: string; source?: string; 
   </div>;
 }
 
-export default function ProfilePage({ tenant, base }: { tenant: Tenant; base: string }) {
+export default function ProfilePage({ tenant, chatPath }: { tenant: Tenant; chatPath: string }) {
   const config = tenant.landingConfig;
   const profile = config.profile || {};
   const demo = tenant.slug === "demo" && !profile.displayName;
@@ -60,18 +60,18 @@ export default function ProfilePage({ tenant, base }: { tenant: Tenant; base: st
       </header>
       <div className="profile-shell">
         <section className="profile-card profile-intro" aria-label="Perfil">
-          <div className={`profile-cover ${demo && !profile.coverUrl ? "demo-cover" : ""}`}>
+          <div className={`profile-cover ${demo && profile.coverUrl === undefined ? "demo-cover" : ""}`}>
             {profile.coverUrl && !coverFailed && <img src={profile.coverUrl} alt="" onError={() => setCoverFailed(true)} />}
           </div>
           <div className="profile-heading">
-            <ProfileAvatar key={profile.avatarUrl || tenant.logo || name} name={name} source={profile.avatarUrl || tenant.logo} demo={demo} />
+            <ProfileAvatar key={profile.avatarUrl ?? tenant.logo ?? name} name={name} source={profile.avatarUrl ?? tenant.logo} demo={demo && profile.avatarUrl === undefined} />
             <div className="profile-identity">
               <h1>{name}</h1>
               {handle && <p className="profile-handle">@{handle}</p>}
               {config.title && <p className="profile-headline">{config.title}</p>}
             </div>
             <div className="profile-actions">
-              <Link to={base + "/chat"} className="profile-action profile-action-primary"><MessageCircle size={21} strokeWidth={2} /><span>Chat web</span><ArrowUpRight className="profile-action-arrow" size={16} /></Link>
+              <Link to={chatPath} className="profile-action profile-action-primary"><MessageCircle size={21} strokeWidth={2} /><span>Chat web</span><ArrowUpRight className="profile-action-arrow" size={16} /></Link>
               {telegramUrl ? (
                 <a className="profile-action profile-action-telegram" href={telegramUrl} target="_blank" rel="noopener noreferrer"><Send size={20} strokeWidth={2} /><span>Telegram</span><ArrowUpRight className="profile-action-arrow" size={16} /></a>
               ) : (

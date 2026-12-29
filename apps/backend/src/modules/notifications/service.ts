@@ -38,10 +38,10 @@ async function deliver(p: Job) {
   const targetKind = p.senderKind === "staff" ? "customer" : "staff";
   const url =
     targetKind === "staff"
-      ? (env.prod ? "/" : "/app/") + "?conversation=" + p.conversationId
-      : env.prod
-        ? "/chat"
-        : "/t/" + tenant.slug + "/chat";
+      ? "/app/admin?conversation=" + p.conversationId
+      : env.customerOrigin === env.dashboardOrigin && tenant.slug !== env.defaultTenant
+        ? "/t/" + tenant.slug + "/chat"
+        : "/app";
   const recipients =
     targetKind === "customer"
       ? [c.customerId]

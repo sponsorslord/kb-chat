@@ -14,6 +14,8 @@ export const env = {
   rootDomain: process.env.ROOT_DOMAIN || "localhost",
   dashboardOrigin: process.env.DASHBOARD_ORIGIN || "http://localhost:5173",
   customerOrigin: process.env.CUSTOMER_ORIGIN || "http://localhost:5173",
+  defaultTenant: process.env.DEFAULT_TENANT || "demo",
+  crossSiteCookies: process.env.CROSS_SITE_COOKIES === "true",
   trustProxy: Number(process.env.TRUST_PROXY_HOPS || 0),
   origins: (process.env.ALLOWED_ORIGINS || "http://localhost:5173")
     .split(",")
@@ -30,7 +32,7 @@ export function allowedOrigin(origin?: string) {
   try {
     const u = new URL(origin);
     return (
-      env.prod &&
+      env.prod && env.rootDomain !== "localhost" && env.rootDomain !== "onrender.com" &&
       u.protocol === "https:" &&
       u.hostname.endsWith("." + env.rootDomain) &&
       u.hostname.split(".").length === env.rootDomain.split(".").length + 1
@@ -38,6 +40,34 @@ export function allowedOrigin(origin?: string) {
   } catch {
     return false;
   }
+}
+
+// A shared frontend may deliberately host the profile, chat and CRM as paths.
+// Dedicated tenant subdomains remain restricted to their own tenant.
+export function customerOriginMatches(
+  origin: string,
+  slug: string,
+  config: Pick<typeof env, "prod" | "rootDomain" | "customerOrigin" | "dashboardOrigin"> = env,
+) {
+  if (!config.prod) return origin === config.customerOrigin;
+  try {
+    const url = new URL(origin);
+    if (url.protocol !== "https:" || url.origin !== origin) return false;
+    if (config.customerOrigin === config.dashboardOrigin && origin === config.customerOrigin) return true;
+    return config.rootDomain !== "localhost" && config.rootDomain !== "onrender.com" &&
+      url.hostname === slug + "." + config.rootDomain;
+  } catch { return false; }
+}
+
+export function sessionCookieOptions(prod: boolean, crossSite: boolean) {
+  const partitioned = prod && crossSite;
+  return {
+    httpOnly: true,
+    secure: prod,
+    sameSite: partitioned ? "none" as const : "lax" as const,
+    ...(partitioned ? { partitioned: true } : {}),
+    path: "/",
+  };
 }
 
 export function requireMongoUri() {

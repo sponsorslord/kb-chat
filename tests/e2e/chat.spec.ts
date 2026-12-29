@@ -7,7 +7,7 @@ test("visitante y operador intercambian mensajes, recuperan historial y gestiona
   const visitor = await customer.newPage();
   const dashboard = await staff.newPage();
   const name = "E2E " + Date.now();
-  await dashboard.goto("http://localhost:5173/app");
+  await dashboard.goto("http://localhost:5173/app/admin");
   await dashboard.getByLabel("Empresa (slug)").fill("demo");
   await dashboard.getByLabel("Email").fill("owner@demo.kb");
   await dashboard.getByLabel("Contraseña").fill("DemoPass2026!");
@@ -17,10 +17,11 @@ test("visitante y operador intercambian mensajes, recuperan historial y gestiona
   await expect(
     dashboard.getByPlaceholder("Buscar conversación…"),
   ).toBeVisible();
-  await visitor.goto("http://localhost:5173/t/demo");
+  await visitor.goto("http://localhost:5173/");
   await visitor
     .getByRole("link", { name: "Chat web" })
     .click();
+  await expect(visitor).toHaveURL("http://localhost:5173/app");
   await visitor.getByLabel("Tu nombre").fill(name);
   await visitor.getByRole("button", { name: "Empezar chat" }).click();
   await visitor

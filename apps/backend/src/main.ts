@@ -5,6 +5,7 @@ import mongoose from "mongoose";
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
 import type { Request, Response, NextFunction } from "express";
+import { json } from "express";
 import { AppModule } from "./app.module";
 import { env, allowedOrigin, requireMongoUri } from "./infrastructure/config";
 import { models } from "./infrastructure/models";
@@ -48,6 +49,13 @@ async function bootstrap() {
     } catch {
       res.status(429).json({ message: "Demasiadas solicitudes" });
     }
+  });
+  // Only the admin profile editor needs a larger JSON body (up to 12 small
+  // Base64 photos). All other JSON endpoints keep the default parser limit.
+  const profileJson = json({ limit: "3mb", inflate: false });
+  app.use("/api/tenants/settings", (req: Request, res: Response, next: NextFunction) => {
+    if (req.method === "PATCH") return profileJson(req, res, next);
+    next();
   });
   await initPush();
   await app.listen(env.port, "0.0.0.0");

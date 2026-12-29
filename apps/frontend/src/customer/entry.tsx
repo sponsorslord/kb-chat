@@ -44,6 +44,7 @@ function route(path: string) {
     window.location.hostname,
     path,
     import.meta.env.VITE_ROOT_DOMAIN || "localhost",
+    import.meta.env.VITE_DEFAULT_TENANT || "demo",
   );
 }
 function CompanyLogo({ tenant }: { tenant: Tenant }) {
@@ -60,7 +61,7 @@ function CompanyLogo({ tenant }: { tenant: Tenant }) {
     </div>
   );
 }
-function ChatPage({ tenant, base }: { tenant: Tenant; base: string }) {
+function ChatPage({ tenant, profilePath }: { tenant: Tenant; profilePath: string }) {
   const q = useQueryClient();
   const navigate = useNavigate();
   const me = useQuery({
@@ -128,7 +129,7 @@ function ChatPage({ tenant, base }: { tenant: Tenant; base: string }) {
           variant="ghost"
           size="icon"
           aria-label="Volver a la página"
-          onClick={() => navigate(base || "/")}
+          onClick={() => navigate(profilePath)}
         >
           <ArrowLeft size={20} />
         </Button>
@@ -286,8 +287,14 @@ function ChatPage({ tenant, base }: { tenant: Tenant; base: string }) {
   );
 }
 function App() {
-  const { pathname } = useLocation();
-  const { slug, chat, base } = route(pathname);
+  const { pathname, search, hash } = useLocation();
+  const navigate = useNavigate();
+  const { slug, chat, profilePath, chatPath } = route(pathname);
+  useEffect(() => {
+    const canonical = chat ? chatPath : profilePath;
+    if (slug && pathname !== canonical)
+      navigate(canonical + search + hash, { replace: true });
+  }, [slug, chat, pathname, profilePath, chatPath, search, hash, navigate]);
   const tenant = useQuery({
     queryKey: ["tenant", slug],
     queryFn: () => client.request<Tenant>("/tenants/public/" + slug),
@@ -324,9 +331,9 @@ function App() {
       <ErrorState error={tenant.error} retry={() => void tenant.refetch()} />
     );
   return chat ? (
-    <ChatPage tenant={tenant.data} base={base} />
+    <ChatPage tenant={tenant.data} profilePath={profilePath} />
   ) : (
-    <ProfilePage tenant={tenant.data} base={base} />
+    <ProfilePage tenant={tenant.data} chatPath={chatPath} />
   );
 }
 export default function CustomerRoot() {

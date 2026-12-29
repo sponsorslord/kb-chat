@@ -9,10 +9,9 @@ import {
   Clock3,
 } from "lucide-react";
 import "./style.css";
-const rootDomain = import.meta.env.VITE_ROOT_DOMAIN || "localhost";
-const dashboard =
-  import.meta.env.VITE_DASHBOARD_URL ||
-  (rootDomain === "localhost" ? "/app" : "https://app." + rootDomain);
+const configuredDashboard = import.meta.env.VITE_DASHBOARD_URL;
+const dashboard = !configuredDashboard || configuredDashboard === "/app"
+  ? "/app/admin" : configuredDashboard;
 export default function MarketingRoot() {
   return (
     <main className="marketing">

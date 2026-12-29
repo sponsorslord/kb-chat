@@ -10,6 +10,7 @@ const route = resolveSurface(
   window.location.hostname,
   window.location.pathname,
   import.meta.env.VITE_ROOT_DOMAIN || "localhost",
+  import.meta.env.VITE_DEFAULT_TENANT || "demo",
 );
 function App() {
   if (route.kind === "dashboard")

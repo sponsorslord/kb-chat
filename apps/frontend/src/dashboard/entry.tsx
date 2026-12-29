@@ -57,6 +57,7 @@ import type {
   PublicProfile,
 } from "@kb/shared-types";
 import "./style.css";
+import { ProfileImageInput } from "./profile-image";
 const client = makeClient("staff");
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: 10000 } },
@@ -981,6 +982,8 @@ function SettingsPage({ session }: { session: Session }) {
   const q = useQueryClient();
   const [form, setForm] = useState(session.tenant);
   const [saved, setSaved] = useState(false);
+  const [pendingImages, setPendingImages] = useState(0);
+  const onImageProcessing = (processing: boolean) => setPendingImages((n) => Math.max(0, n + (processing ? 1 : -1)));
   const mutation = useMutation({
     mutationFn: async () => {
       const result = landing.safeParse({
@@ -1016,6 +1019,7 @@ function SettingsPage({ session }: { session: Session }) {
   });
   const config = form.landingConfig;
   const profile = config.profile || {};
+  const sampleProfile = session.tenant.slug === "demo" && !profile.displayName;
   const change = (patch: Partial<Tenant["landingConfig"]>) =>
     setForm((v) => ({ ...v, landingConfig: { ...v.landingConfig, ...patch } }));
   const changeProfile = (patch: Partial<PublicProfile>) =>
@@ -1026,6 +1030,11 @@ function SettingsPage({ session }: { session: Session }) {
         profile: { ...v.landingConfig.profile, ...patch },
       },
     }));
+  const changePhoto = (index: number, patch: Partial<NonNullable<PublicProfile["photos"]>[number]>) =>
+    setForm((v) => ({ ...v, landingConfig: { ...v.landingConfig, profile: {
+      ...v.landingConfig.profile,
+      photos: (v.landingConfig.profile?.photos || []).map((p, i) => i === index ? { ...p, ...patch } : p),
+    } } }));
   return (
     <>
       <h1>Configuración</h1>
@@ -1042,6 +1051,7 @@ function SettingsPage({ session }: { session: Session }) {
           className="settings-form"
           onSubmit={(e) => {
             e.preventDefault();
+            if (pendingImages || mutation.isPending) return;
             setSaved(false);
             mutation.mutate();
           }}
@@ -1053,12 +1063,7 @@ function SettingsPage({ session }: { session: Session }) {
               required
             />
           </Field>
-          <Field label="Logo (URL HTTPS)">
-            <Input
-              value={form.logo || ""}
-              onChange={(e) => setForm((v) => ({ ...v, logo: e.target.value }))}
-            />
-          </Field>
+          <ProfileImageInput label="Logo de la empresa" maxSide={512} value={form.logo} disabled={mutation.isPending} onChange={(value) => setForm((v) => ({ ...v, logo: value }))} onProcessing={onImageProcessing} />
           <div className="color-fields">
             <Field label="Color principal">
               <Input
@@ -1088,14 +1093,8 @@ function SettingsPage({ session }: { session: Session }) {
             <Input value={profile.handle || ""} maxLength={64} placeholder="@usuario"
               onChange={(e) => changeProfile({ handle: e.target.value })} />
           </Field>
-          <Field label="Foto de perfil (URL HTTPS)">
-            <Input value={profile.avatarUrl || ""} placeholder="https://..."
-              onChange={(e) => changeProfile({ avatarUrl: e.target.value })} />
-          </Field>
-          <Field label="Foto de portada (URL HTTPS)">
-            <Input value={profile.coverUrl || ""} placeholder="https://..."
-              onChange={(e) => changeProfile({ coverUrl: e.target.value })} />
-          </Field>
+          <ProfileImageInput label="Foto de perfil" variant="avatar" maxSide={512} value={profile.avatarUrl} clearFallback={sampleProfile && profile.avatarUrl === undefined} disabled={mutation.isPending} onChange={(value) => changeProfile({ avatarUrl: value })} onProcessing={onImageProcessing} />
+          <ProfileImageInput label="Foto de portada" variant="cover" maxSide={1400} value={profile.coverUrl} clearFallback={sampleProfile && profile.coverUrl === undefined} disabled={mutation.isPending} onChange={(value) => changeProfile({ coverUrl: value })} onProcessing={onImageProcessing} />
           <Field label="Telegram (usuario o enlace)">
             <Input value={profile.telegram || ""} placeholder="@usuario o https://t.me/usuario"
               onChange={(e) => changeProfile({ telegram: e.target.value })} />
@@ -1114,17 +1113,20 @@ function SettingsPage({ session }: { session: Session }) {
             />
           </Field>
           <h3>Galería de fotos</h3>
+          <p className="muted">Hasta 9 imágenes. Se comprimen antes de guardarse; podés escribir una descripción debajo de cada una.</p>
+          {sampleProfile && profile.photos === undefined && <Button type="button" variant="ghost" size="sm" onClick={() => changeProfile({ photos: [] })}>Ocultar fotos de ejemplo</Button>}
           {(profile.photos || []).map((photo, i) => (
             <div className="service-editor" key={i}>
-              <Input aria-label={`URL de foto ${i + 1}`} placeholder="https://..." value={photo.url}
-                onChange={(e) => changeProfile({ photos: (profile.photos || []).map((p, j) => j === i ? { ...p, url: e.target.value } : p) })} />
-              <Input aria-label={`Texto de foto ${i + 1}`} placeholder="Texto de la foto (opcional)" maxLength={180} value={photo.caption || ""}
-                onChange={(e) => changeProfile({ photos: (profile.photos || []).map((p, j) => j === i ? { ...p, caption: e.target.value } : p) })} />
-              <Button type="button" variant="ghost" size="sm"
-                onClick={() => changeProfile({ photos: (profile.photos || []).filter((_, j) => j !== i) })}>Quitar foto</Button>
+              <ProfileImageInput label={`Foto ${i + 1}`} maxSide={960} value={photo.url} disabled={mutation.isPending} onChange={(value) => changePhoto(i, { url: value, ...(value ? {} : { caption: "" }) })} onProcessing={onImageProcessing} />
+              <Field label={`Texto de foto ${i + 1}`}>
+                <Input placeholder="Texto de la foto (opcional)" maxLength={180} value={photo.caption || ""}
+                  onChange={(e) => changePhoto(i, { caption: e.target.value })} />
+              </Field>
+              <Button type="button" variant="ghost" size="sm" disabled={!!pendingImages || mutation.isPending}
+                onClick={() => changeProfile({ photos: (profile.photos || []).filter((_, j) => j !== i) })}>Eliminar foto de la galería</Button>
             </div>
           ))}
-          <Button type="button" variant="outline" disabled={(profile.photos?.length || 0) >= 9}
+          <Button type="button" variant="outline" disabled={!!pendingImages || mutation.isPending || (profile.photos?.length || 0) >= 9}
             onClick={() => changeProfile({ photos: [...(profile.photos || []), { url: "", caption: "" }] })}>
             Agregar foto
           </Button>
@@ -1258,7 +1260,7 @@ function SettingsPage({ session }: { session: Session }) {
           >
             Agregar enlace
           </Button>
-          <Button disabled={mutation.isPending}>Guardar cambios</Button>
+          <Button disabled={mutation.isPending || !!pendingImages}>{pendingImages ? "Procesando imágenes…" : mutation.isPending ? "Guardando…" : "Guardar cambios"}</Button>
           {saved && (
             <p role="status" className="success">
               Cambios guardados.

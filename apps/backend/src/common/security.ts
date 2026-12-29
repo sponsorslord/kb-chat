@@ -8,7 +8,7 @@ import { z } from "zod";
 import { randomBytes, createHash } from "node:crypto";
 import jwt from "jsonwebtoken";
 import type { Request, Response } from "express";
-import { env, allowedOrigin } from "../infrastructure/config";
+import { env, allowedOrigin, customerOriginMatches, sessionCookieOptions } from "../infrastructure/config";
 import { Customer, Session, Tenant, User, oid } from "../infrastructure/models";
 import type { Role } from "@kb/shared-types";
 import { rateLimiter } from "./runtime";
@@ -55,11 +55,8 @@ export function assertOrigin(origin?: string) {
 }
 export async function resolveTenant(slug: string, origin?: string) {
   assertOrigin(origin);
-  if (env.prod && origin) {
-    const hostname = new URL(origin).hostname;
-    if (hostname !== slug + "." + env.rootDomain)
-      throw new ForbiddenException("Dominio no autorizado");
-  }
+  if (origin && !customerOriginMatches(origin, slug))
+    throw new ForbiddenException("Dominio no autorizado");
   const t = await Tenant.findOne({ slug, status: "active" }).lean();
   if (!t) throw new BadRequestException("Empresa no disponible");
   return t;
@@ -121,10 +118,7 @@ export async function assertActorOrigin(
   if (a.kind === "staff") {
     if (origin !== env.dashboardOrigin)
       throw new ForbiddenException("Origen del panel no autorizado");
-  } else if (env.prod) {
-    if (new URL(origin).hostname !== a.tenantSlug + "." + env.rootDomain)
-      throw new ForbiddenException("Dominio del visitante no autorizado");
-  } else if (origin !== env.customerOrigin)
+  } else if (!customerOriginMatches(origin, a.tenantSlug || ""))
     throw new ForbiddenException("Origen del chat no autorizado");
 }
 export const auth = async (req: Request) => {
@@ -137,12 +131,7 @@ export const auth = async (req: Request) => {
   await assertActorOrigin(a, req.get("origin"), slug);
   return a;
 };
-const cookieOpts = {
-  httpOnly: true,
-  secure: env.prod,
-  sameSite: "lax" as const,
-  path: "/",
-};
+const cookieOpts = sessionCookieOptions(env.prod, env.crossSiteCookies);
 export async function issue(actor: Actor, res: Response) {
   const suffix = cookieSuffix(actor.kind, actor.tenantSlug);
   const refresh = bits();
@@ -203,9 +192,7 @@ export async function logout(req: Request, res: Response) {
     origin &&
     (kind === "staff"
       ? origin !== env.dashboardOrigin
-      : env.prod
-        ? new URL(origin).hostname !== slug + "." + env.rootDomain
-        : origin !== env.customerOrigin)
+      : !customerOriginMatches(origin, slug || ""))
   )
     throw new ForbiddenException();
   const r = req.cookies?.["kb_refresh_" + suffix];
