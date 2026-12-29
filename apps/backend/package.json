@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "tsx watch src/main.ts",
-    "build": "tsup src/main.ts src/seed.ts --format cjs --out-dir dist --target node22 --no-external @kb/shared-types --no-external @kb/validations",
+    "build": "tsup",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
