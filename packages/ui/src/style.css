@@ -402,3 +402,17 @@ textarea.kb-input {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* iOS zooms text controls whose computed font size is below 16px. Keep
+   normal pinch zoom available and preserve the desktop typography. */
+@media (max-width: 760px), (hover: none) and (pointer: coarse) and (max-width: 1024px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  textarea, select, [contenteditable="true"] {
+    font-size: 16px !important;
+  }
+  .composer {
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+    flex-shrink: 0;
+  }
+  :root[data-keyboard-open="true"] .composer { padding-bottom: 8px; }
+}

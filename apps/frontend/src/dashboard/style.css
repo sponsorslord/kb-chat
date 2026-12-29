@@ -150,6 +150,11 @@
   min-width: 0;
   flex: 1;
 }
+.admin-brand-icon { width: 34px; height: 34px; border-radius: 10px; flex: none; }
+.pwa-install { display: grid; gap: 7px; min-width: 0; }
+.pwa-install > .kb-btn { width: 100%; justify-content: flex-start; }
+.pwa-help { font-size: 12px; line-height: 1.5; color: var(--muted); padding: 5px; margin: 0 !important; }
+.pwa-help svg { display: inline; vertical-align: middle; margin-right: 3px; }
 .inbox-layout {
   display: flex;
   flex: 1;
@@ -639,6 +644,11 @@
 @media (max-width: 760px) {
   .app-shell {
     flex-direction: column;
+    position: fixed;
+    top: var(--kb-viewport-top, 0px);
+    inset-inline: 0;
+    height: var(--kb-viewport-height, 100dvh);
+    padding-top: env(safe-area-inset-top);
   }
   .mobile-header {
     display: flex;
@@ -653,12 +663,14 @@
   .sidebar {
     display: none;
     position: absolute;
-    top: 55px;
+    top: calc(55px + env(safe-area-inset-top));
     left: 0;
     bottom: 0;
     width: 255px;
     z-index: 20;
     box-shadow: 10px 0 30px #17243819;
+    overflow-y: auto;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
   }
   .sidebar.mobile-open {
     display: flex;
@@ -694,7 +706,8 @@
     padding-top: 14px;
   }
   .section-page {
-    padding: 20px;
+    padding: 20px 20px max(20px, env(safe-area-inset-bottom));
+    min-height: 0;
   }
   .page-heading {
     align-items: flex-start;
@@ -706,7 +719,8 @@
     display: none;
   }
   .login-form {
-    padding: 30px 22px;
+    padding: max(30px, env(safe-area-inset-top)) 22px max(30px, env(safe-area-inset-bottom));
+    align-items: flex-start;
   }
   .mobile-brand {
     display: block;
@@ -716,7 +730,7 @@
     padding: 15px 12px;
   }
   .composer {
-    padding: 10px;
+    padding: 10px 10px max(10px, env(safe-area-inset-bottom));
   }
   .chat-header-actions .kb-btn {
     padding: 6px 9px;
@@ -724,6 +738,10 @@
   .chat-header-actions .icon-button {
     padding: 0;
   }
+}
+
+@media (hover: none) and (pointer: coarse) and (max-width: 1024px) {
+  .app-shell { height: var(--kb-viewport-height, 100dvh); position: fixed; inset-inline: 0; top: var(--kb-viewport-top, 0px); }
 }
 
 .connection select {

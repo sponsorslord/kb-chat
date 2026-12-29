@@ -115,19 +115,42 @@ export function makeClient(surface: Surface, tenantSlug?: () => string) {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
+  const pushScope = surface === "staff" ? "/app/admin" : "/";
+  const pushSupported = () => window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const pushRegistration = async () => {
+    if (!("serviceWorker" in navigator)) return undefined;
+    const registration = await navigator.serviceWorker.getRegistration(pushScope);
+    return registration && new URL(registration.scope).pathname === pushScope ? registration : undefined;
+  };
+  const removePushEndpoint = (endpoint: string) => request("/notifications/subscribe", { method: "DELETE", body: JSON.stringify({ endpoint }) });
+  const removeLegacyStaffPush = async (currentEndpoint?: string) => {
+    if (surface !== "staff") return;
+    const legacy = await navigator.serviceWorker.getRegistration("/");
+    const previous = await legacy?.pushManager.getSubscription();
+    if (previous && previous.endpoint !== currentEndpoint)
+      await removePushEndpoint(previous.endpoint);
+  };
+  const getPushStatus = async () => {
+    if (!pushSupported() || Notification.permission !== "granted") return false;
+    const subscription = await (await pushRegistration())?.pushManager.getSubscription();
+    if (!subscription) return false;
+    return (await post<{ subscribed: boolean }>("/notifications/status", { endpoint: subscription.endpoint })).subscribed;
+  };
   const enablePush = async () => {
-    if (!("serviceWorker" in navigator) || !("PushManager" in window))
-      throw Error("Este navegador no admite notificaciones");
-    const { publicKey } = await request<{ publicKey: string | null }>(
-      "/notifications/key",
-    );
-    if (!publicKey)
-      throw Error("Las notificaciones todavía no están configuradas");
-    const permission = await Notification.requestPermission();
+    if (!pushSupported())
+      throw Error("Las notificaciones no están disponibles. En iPhone o iPad, instalá KBchat desde Safari y abrilo desde la pantalla de inicio.");
+    // Safari requires this call directly within the user's tap, before network requests.
+    const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
     if (permission !== "granted")
       throw Error("Activá el permiso de notificaciones en el navegador");
-    await navigator.serviceWorker.register("/sw.js");
-    const registration = await navigator.serviceWorker.ready;
+    const { publicKey } = await request<{ publicKey: string | null }>("/notifications/key");
+    if (!publicKey) throw Error("Las notificaciones todavía no están configuradas en el servidor");
+    const registration = await navigator.serviceWorker.register(surface === "staff" ? "/admin-sw.js" : "/sw.js", { scope: pushScope });
+    // A scoped registration may not yet control this page (e.g. a legacy admin URL).
+    // Wait for that specific worker, not navigator.serviceWorker.ready (possibly root).
+    for (let i = 0; !registration.active && i < 100; i++)
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    if (!registration.active) throw Error("No se pudo preparar las notificaciones. Recargá KBchat e intentá nuevamente.");
     const bytes = Uint8Array.from(
       atob(
         publicKey
@@ -144,17 +167,23 @@ export function makeClient(surface: Surface, tenantSlug?: () => string) {
         applicationServerKey: bytes,
       }));
     await post("/notifications/subscribe", sub.toJSON());
+    if (surface === "staff") {
+      // Old releases used the root notification worker. Remove only the old
+      // staff subscription from the server; don't disturb a customer's worker.
+      await removeLegacyStaffPush(sub.endpoint).catch(() => {});
+    }
   };
   const disablePush = async () => {
     if (!("serviceWorker" in navigator)) return;
-    const registration = await navigator.serviceWorker.getRegistration();
+    const registration = await pushRegistration();
     const sub = await registration?.pushManager.getSubscription();
+    await removeLegacyStaffPush(sub?.endpoint).catch(() => {});
     if (!sub) return;
-    await request("/notifications/subscribe", {
-      method: "DELETE",
-      body: JSON.stringify({ endpoint: sub.endpoint }),
-    });
-    await sub.unsubscribe();
+    try {
+      await removePushEndpoint(sub.endpoint);
+    } finally {
+      await sub.unsubscribe();
+    }
   };
   return {
     request,
@@ -167,6 +196,7 @@ export function makeClient(surface: Surface, tenantSlug?: () => string) {
     download,
     enablePush,
     disablePush,
+    getPushStatus,
   };
 }
 export type Client = ReturnType<typeof makeClient>;

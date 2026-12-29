@@ -118,6 +118,14 @@ Configurar VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY y VAPID_SUBJECT. Un worker en el 
 
 Los mensajes funcionan aunque las notificaciones Web Push no estén configuradas. Nunca se simula una entrega.
 
+### PWA del administrador (KBchat)
+
+La instalación está disponible únicamente en el CRM (`/app/admin`), con manifest `/admin.webmanifest`, iconos propios y service worker `/admin-sw.js` limitado a `/app/admin`. La página pública y el chat de clientes no anuncian el manifest. El CRM instalado tiene las mismas funciones que la web y las notificaciones abren directamente la conversación. No se almacenan conversaciones ni datos privados en la caché del service worker; sin internet se muestra una pantalla de reconexión.
+
+En Android/Chrome, usar «Instalar KBchat» (o el menú del navegador). En iPhone/iPad con iOS 16.4 o posterior, abrir el CRM en Safari, Compartir → Agregar a pantalla de inicio, y luego abrir KBchat desde el icono. Desde el menú del CRM, tocar «Activar notificaciones» para aceptar el permiso. El estado se comprueba contra la suscripción guardada en MongoDB y se desactiva en ese dispositivo al cerrar sesión. El backend debe estar disponible y tener las tres variables VAPID configuradas; generar una sola vez las claves con el comando anterior y guardarlas **solo en el backend**. No rotar las claves sin necesidad, porque invalidaría las suscripciones existentes.
+
+Para móviles, los campos de texto usan un tamaño mínimo de 16 px para evitar el zoom automático al enfocar y el chat/CRM se adaptan al espacio visible cuando aparece el teclado. Se conserva el zoom manual de accesibilidad y el diseño de escritorio.
+
 ## 4. Despliegue sin Docker
 
 ### Backend: Node.js nativo

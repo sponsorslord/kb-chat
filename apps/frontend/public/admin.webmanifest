@@ -1,0 +1,17 @@
+{
+  "id": "/app/admin",
+  "name": "KBchat · CRM",
+  "short_name": "KBchat",
+  "description": "Bandeja de conversaciones, clientes y equipo de KBchat.",
+  "lang": "es-AR",
+  "start_url": "/app/admin",
+  "scope": "/app/admin",
+  "display": "standalone",
+  "background_color": "#f5f7fb",
+  "theme_color": "#f5f7fb",
+  "icons": [
+    { "src": "/pwa/kbchat-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/pwa/kbchat-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/pwa/kbchat-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

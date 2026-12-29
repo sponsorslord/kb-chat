@@ -175,7 +175,8 @@
 }
 @media (max-width: 680px) {
   .public-chat-header {
-    padding: 10px;
+    padding: max(10px, env(safe-area-inset-top)) 10px 10px;
+    flex-shrink: 0;
   }
   .public-chat-shell {
     padding: 0;
@@ -183,9 +184,10 @@
   .public-thread {
     border-radius: 0;
     border: 0;
+    min-height: 0;
   }
   .public-powered {
-    padding: 8px;
+    padding: 8px 8px max(8px, env(safe-area-inset-bottom));
   }
   .visitor-card {
     margin: 15px;
@@ -206,4 +208,9 @@
   .composer {
     padding: 10px;
   }
+}
+@media (max-width: 760px), (hover: none) and (pointer: coarse) and (max-width: 1024px) {
+  .public-chat { position: fixed; inset-inline: 0; top: var(--kb-viewport-top, 0px); height: var(--kb-viewport-height, 100dvh); }
+  .public-thread { min-height: 0; }
+  :root[data-keyboard-open="true"] .public-powered { display: none; }
 }

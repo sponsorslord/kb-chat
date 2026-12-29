@@ -83,8 +83,8 @@ async function deliver(p: Job) {
               title:
                 p.kind === "assigned"
                   ? "Conversación asignada"
-                  : "Nuevo mensaje",
-              body: "Abrí KB Chat para responder.",
+                  : p.kind === "new" ? "Nueva conversación" : "Nuevo mensaje",
+              body: "Abrí KBchat para responder.",
               conversationId: p.conversationId,
               url,
             }),

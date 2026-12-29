@@ -10,7 +10,7 @@
     "lint": "tsc --noEmit",
     "preview": "vite preview --host 0.0.0.0",
     "start": "vite preview --host 0.0.0.0 --port 5173",
-    "test": "vitest run src/routes.test.ts"
+    "test": "vitest run src/routes.test.ts src/pwa.test.ts"
   },
   "dependencies": {
     "@kb/ui": "workspace:*",

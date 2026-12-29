@@ -17,7 +17,14 @@ import { scope } from "../conversations/service";
 @Controller("notifications")
 export class NotificationsController {
   @Get("key") key() {
-    return { publicKey: env.vapid.publicKey || null };
+    return { publicKey: env.vapid.publicKey && env.vapid.privateKey && env.vapid.subject ? env.vapid.publicKey : null };
+  }
+  @Post("status") async status(@Req() req: Request, @Body() raw: unknown) {
+    const a = await auth(req);
+    const p = parse(push.pick({ endpoint: true }), raw);
+    if (!env.vapid.publicKey || !env.vapid.privateKey || !env.vapid.subject) return { subscribed: false };
+    const subscribed = !!(await PushSubscription.exists({ ...scope(a), subjectId: oid(a.subjectId), kind: a.kind, endpoint: p.endpoint }));
+    return { subscribed };
   }
   @Post("subscribe") async subscribe(
     @Req() req: Request,

@@ -32,7 +32,6 @@ import {
   RefreshCw,
 } from "lucide-react";
 import {
-  Brand,
   Button,
   Input,
   Textarea,
@@ -58,6 +57,7 @@ import type {
 } from "@kb/shared-types";
 import "./style.css";
 import { ProfileImageInput } from "./profile-image";
+import { AdminBrand, InstallAdminApp } from "./pwa-ui";
 const client = makeClient("staff");
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: 10000 } },
@@ -95,7 +95,7 @@ function Login() {
   return (
     <main className="login-layout">
       <section className="login-brand">
-        <Brand />
+        <AdminBrand />
         <div>
           <div className="login-orbit">
             <span />
@@ -119,7 +119,7 @@ function Login() {
           }}
         >
           <div className="mobile-brand">
-            <Brand />
+            <AdminBrand />
           </div>
           <h1>Ingresá a tu equipo</h1>
           <p className="muted">Accedé a tu espacio de atención.</p>
@@ -156,6 +156,7 @@ function Login() {
           <Button disabled={login.isPending} type="submit">
             {login.isPending ? "Ingresando…" : "Ingresar"}
           </Button>
+          <InstallAdminApp />
         </form>
       </section>
     </main>
@@ -172,6 +173,7 @@ function Dashboard({ session }: { session: Session }) {
   }, []);
   const { socket, online } = useConnection(client, true);
   const [pushStatus, setPushStatus] = useState("");
+  const [pushBusy, setPushBusy] = useState(false);
   const [pushError, setPushError] = useState<unknown>();
   const [mobileNav, setMobileNav] = useState(false);
   const [availability, setAvailability] = useState(
@@ -189,12 +191,25 @@ function Dashboard({ session }: { session: Session }) {
     },
   });
   const logout = useMutation({
-    mutationFn: () => client.post("/auth/logout"),
+    mutationFn: async () => {
+      await client.disablePush().catch(() => {});
+      return client.post("/auth/logout");
+    },
     onSuccess: () => {
+      sl.setView("all");
       q.clear();
       q.setQueryData(["session"], null);
     },
   });
+  useEffect(() => {
+    let active = true;
+    const check = () => void client.getPushStatus().then((enabled) => {
+      if (active) setPushStatus(enabled ? "Notificaciones activadas" : "");
+    }).catch(() => {});
+    check();
+    window.addEventListener("focus", check);
+    return () => { active = false; window.removeEventListener("focus", check); };
+  }, [session.actor.subjectId]);
   const section = location.pathname.startsWith("/contacts")
     ? "contacts"
     : location.pathname.startsWith("/team")
@@ -210,8 +225,10 @@ function Dashboard({ session }: { session: Session }) {
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
     const handler = (e: MessageEvent) => {
-      if (e.data?.type === "conversation" && e.data.id) {
+      if (e.data?.type === "conversation" && typeof e.data.id === "string" && /^[a-f0-9]{24}$/i.test(e.data.id)) {
+        sl.setView("all");
         sl.setSelected(e.data.id);
+        setMobileNav(false);
         navigate("/");
       }
     };
@@ -223,7 +240,7 @@ function Dashboard({ session }: { session: Session }) {
     <div className="app-shell">
       <aside className={"sidebar " + (mobileNav ? "mobile-open" : "")}>
         <div className="workspace-top">
-          <Brand />
+          <AdminBrand />
           <button
             className="workspace"
             onClick={() => {
@@ -303,7 +320,9 @@ function Dashboard({ session }: { session: Session }) {
           )}
           <Button
             variant="ghost"
+            disabled={pushBusy}
             onClick={async () => {
+              setPushBusy(true);
               setPushError(null);
               try {
                 if (pushStatus) {
@@ -315,15 +334,18 @@ function Dashboard({ session }: { session: Session }) {
                 }
               } catch (e) {
                 setPushError(e);
+              } finally {
+                setPushBusy(false);
               }
             }}
           >
             <Bell size={17} />
-            {pushStatus
+            {pushBusy ? "Actualizando…" : pushStatus
               ? "Desactivar notificaciones"
               : "Activar notificaciones"}
           </Button>
           {pushError != null && <ErrorState error={pushError} />}
+          <InstallAdminApp />
           <div className="profile">
             <Avatar name={session.profile.name} size={36} />
             <div>
@@ -350,7 +372,7 @@ function Dashboard({ session }: { session: Session }) {
         >
           <Inbox size={22} />
         </Button>
-        <Brand />
+        <AdminBrand />
         <span className={"presence-dot " + (online ? "online" : "")} />
       </div>
       {section === "inbox" ? (
