@@ -470,17 +470,21 @@ function InboxView({
             />
           </div>
           <div className="list-filter">
-            <span>{items.length} conversaciones</span>
-            <select
-              aria-label="Ordenar conversaciones"
-              value={sort}
-              onChange={(e) => setSort(e.target.value)}
-            >
-              <option value="newest">Recientes</option>
-              <option value="oldest">Antiguas</option>
-            </select>
-            <label>
-              <Filter size={14} />
+            <span className="list-filter-count">{items.length} conversaciones</span>
+            <label className="list-filter-control">
+              <Clock3 size={15} className="list-filter-icon" aria-hidden="true" />
+              <select
+                aria-label="Ordenar conversaciones"
+                value={sort}
+                onChange={(e) => setSort(e.target.value)}
+              >
+                <option value="newest">Recientes</option>
+                <option value="oldest">Antiguas</option>
+              </select>
+              <ChevronDown size={15} className="list-filter-chevron" aria-hidden="true" />
+            </label>
+            <label className="list-filter-control">
+              <Filter size={15} className="list-filter-icon" aria-hidden="true" />
               <select
                 aria-label="Filtrar prioridad"
                 value={priority}
@@ -491,6 +495,7 @@ function InboxView({
                 <option value="high">Alta</option>
                 <option value="urgent">Urgente</option>
               </select>
+              <ChevronDown size={15} className="list-filter-chevron" aria-hidden="true" />
             </label>
           </div>
         </header>

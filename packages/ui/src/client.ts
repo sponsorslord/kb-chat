@@ -116,6 +116,7 @@ export function makeClient(surface: Surface, tenantSlug?: () => string) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const pushScope = surface === "staff" ? "/app/admin" : "/";
+  const pushChannel = surface === "staff" ? "admin-pwa" : "customer-web";
   const pushSupported = () => window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   const pushRegistration = async () => {
     if (!("serviceWorker" in navigator)) return undefined;
@@ -134,7 +135,14 @@ export function makeClient(surface: Surface, tenantSlug?: () => string) {
     if (!pushSupported() || Notification.permission !== "granted") return false;
     const subscription = await (await pushRegistration())?.pushManager.getSubscription();
     if (!subscription) return false;
-    return (await post<{ subscribed: boolean }>("/notifications/status", { endpoint: subscription.endpoint })).subscribed;
+    const status = await post<{ subscribed: boolean; channel?: string | null }>("/notifications/status", { endpoint: subscription.endpoint });
+    if (!status.subscribed) return false;
+    if (status.channel !== pushChannel)
+      await post("/notifications/subscribe", { ...subscription.toJSON(), channel: pushChannel });
+    // Also reconcile already-enabled installations, not just a manual toggle.
+    // Only the legacy endpoint of this actor/browser is removed.
+    await removeLegacyStaffPush(subscription.endpoint).catch(() => {});
+    return true;
   };
   const enablePush = async () => {
     if (!pushSupported())
@@ -166,7 +174,7 @@ export function makeClient(surface: Surface, tenantSlug?: () => string) {
         userVisibleOnly: true,
         applicationServerKey: bytes,
       }));
-    await post("/notifications/subscribe", sub.toJSON());
+    await post("/notifications/subscribe", { ...sub.toJSON(), channel: pushChannel });
     if (surface === "staff") {
       // Old releases used the root notification worker. Remove only the old
       // staff subscription from the server; don't disturb a customer's worker.

@@ -146,6 +146,7 @@ const pushSchema = new Schema(
     kind: String,
     endpoint: String,
     keys: Schema.Types.Mixed,
+    channel: { type: String, enum: ["admin-pwa", "customer-web"] },
   },
   opts,
 );
@@ -211,6 +212,8 @@ const notificationJobSchema = new Schema(
     availableAt: { type: Date, required: true, default: Date.now },
     lockedUntil: Date,
     lockId: String,
+    eventKey: String,
+    deliveredEndpointHashes: { type: [String], default: [] },
     expiresAt: { type: Date, required: true },
   },
   opts,
@@ -218,6 +221,7 @@ const notificationJobSchema = new Schema(
 notificationJobSchema.index({ state: 1, availableAt: 1, attempts: 1 });
 notificationJobSchema.index({ state: 1, lockedUntil: 1, attempts: 1 });
 notificationJobSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+notificationJobSchema.index({ tenantId: 1, eventKey: 1 }, { unique: true, partialFilterExpression: { eventKey: { $type: "string" } } });
 export const NotificationJob = mongoose.model(
   "NotificationJob",
   notificationJobSchema,

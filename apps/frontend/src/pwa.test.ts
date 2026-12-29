@@ -3,10 +3,28 @@ import manifest from "../public/admin.webmanifest?raw";
 import adminWorker from "../public/admin-sw.js?raw";
 import { resolveSurface } from "./routes";
 import { installMobileViewport } from "./mobile-viewport";
+import { makeClient } from "@kb/ui/client";
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("PWA del CRM", () => {
+  it("migra una suscripción anterior al abrir el CRM y limpia el endpoint del worker antiguo", async () => {
+    const endpoint = "https://web.push.apple.com/current";
+    const previous = "https://web.push.apple.com/previous";
+    const subscription = { endpoint, toJSON: () => ({ endpoint, keys: { p256dh: "public-key", auth: "auth-key" } }) };
+    const getRegistration = vi.fn(async (scope: string) => scope === "/app/admin" ? { scope: "https://example.com/app/admin", pushManager: { getSubscription: async () => subscription } } : { scope: "https://example.com/", pushManager: { getSubscription: async () => ({ endpoint: previous }) } });
+    const requests: {url: string; method?: string; body: any}[] = [];
+    vi.stubGlobal("window", { isSecureContext: true, Notification: {}, PushManager: {} });
+    vi.stubGlobal("Notification", { permission: "granted" });
+    vi.stubGlobal("navigator", { serviceWorker: { getRegistration } });
+    vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+      requests.push({ url, method: options.method, body: JSON.parse(String(options.body)) });
+      return Response.json(url.endsWith("/status") ? { subscribed: true, channel: null } : { ok: true });
+    });
+    expect(await makeClient("staff").getPushStatus()).toBe(true);
+    expect(requests[1]).toMatchObject({ method: "POST", body: { endpoint, channel: "admin-pwa" } });
+    expect(requests[2]).toMatchObject({ method: "DELETE", body: { endpoint: previous } });
+  });
   it("abre el panel y queda fuera del perfil y del chat público", () => {
     const m = JSON.parse(manifest);
     expect(m.short_name).toBe("KBchat");

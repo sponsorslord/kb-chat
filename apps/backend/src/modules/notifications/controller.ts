@@ -14,6 +14,7 @@ import { env } from "../../infrastructure/config";
 import { PushSubscription, oid } from "../../infrastructure/models";
 import { subscribe } from "./service";
 import { scope } from "../conversations/service";
+import { z } from "zod";
 @Controller("notifications")
 export class NotificationsController {
   @Get("key") key() {
@@ -23,15 +24,17 @@ export class NotificationsController {
     const a = await auth(req);
     const p = parse(push.pick({ endpoint: true }), raw);
     if (!env.vapid.publicKey || !env.vapid.privateKey || !env.vapid.subject) return { subscribed: false };
-    const subscribed = !!(await PushSubscription.exists({ ...scope(a), subjectId: oid(a.subjectId), kind: a.kind, endpoint: p.endpoint }));
-    return { subscribed };
+    const subscription = await PushSubscription.findOne({ ...scope(a), subjectId: oid(a.subjectId), kind: a.kind, endpoint: p.endpoint }).select("channel").lean();
+    return { subscribed: !!subscription, channel: subscription?.channel || null };
   }
   @Post("subscribe") async subscribe(
     @Req() req: Request,
     @Body() raw: unknown,
   ) {
     const a = await auth(req);
-    const p = parse(push, raw);
+    const p = parse(push.extend({ channel: z.enum(["admin-pwa", "customer-web"]).optional() }), raw);
+    if (p.channel && p.channel !== (a.kind === "staff" ? "admin-pwa" : "customer-web"))
+      throw new BadRequestException("Canal de notificación no permitido");
     const h = new URL(p.endpoint).hostname;
     if (
       ![

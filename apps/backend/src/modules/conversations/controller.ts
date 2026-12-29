@@ -105,6 +105,7 @@ export class ConversationsController {
         tenantId: a.tenantId,
         conversationId: v,
         kind: "message",
+        messageId: result.message._id,
         senderKind: a.kind,
       }).catch(() => {});
     }

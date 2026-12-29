@@ -19,12 +19,14 @@ self.addEventListener("push", (event) => {
   let data = {};
   try { data = event.data?.json() || {}; } catch {}
   const id = /^[a-f0-9]{24}$/i.test(data.conversationId || "") ? data.conversationId : null;
+  const eventId = /^[a-f0-9]{24}$/i.test(data.notificationId || "") ? data.notificationId : null;
   event.waitUntil(self.registration.showNotification(data.title || "KBchat", {
     body: data.body || "Tenés una actualización en el CRM.",
     icon: "/pwa/kbchat-192.png",
     badge: "/pwa/kbchat-badge.png",
     tag: id || "kbchat-admin",
-    data: { conversationId: id },
+    renotify: false,
+    data: { conversationId: id, ...(eventId ? { notificationId: eventId } : {}) },
   }));
 });
 self.addEventListener("notificationclick", (event) => {

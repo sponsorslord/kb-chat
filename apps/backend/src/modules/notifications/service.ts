@@ -12,12 +12,14 @@ import {
 import type { Actor } from "../../common/security";
 import { presence } from "../../common/runtime";
 import { scope } from "../conversations/service";
+import { deliverBatch, endpointHash, notificationEventKey, pendingSubscriptions } from "./delivery";
 type Job = {
   tenantId: string;
   conversationId: string;
   kind: "new" | "message" | "assigned";
   recipientId?: string;
   senderKind?: string;
+  messageId?: string;
 };
 let enabled = false;
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -25,7 +27,7 @@ let processing: Promise<void> | undefined;
 let stopping = false;
 const maxAttempts = 3;
 const leaseMs = 5 * 60_000;
-async function deliver(p: Job) {
+async function deliver(p: Job, jobKey: { _id: unknown; tenantId: unknown; lockId: string; state: string }, delivered: string[], notificationId: string) {
   const c = await Conversation.findOne({
     _id: oid(p.conversationId),
     tenantId: oid(p.tenantId),
@@ -56,23 +58,18 @@ async function deliver(p: Job) {
             .select("_id")
             .lean()
         ).map((u) => u._id);
-  const subs = await PushSubscription.find({
+  const records = await PushSubscription.find({
     tenantId: c.tenantId,
     kind: targetKind,
     subjectId: { $in: recipients },
+    // Staff only use the scoped admin worker. Old root registrations are
+    // automatically migrated when the current CRM opens, not broadcast to.
+    ...(targetKind === "staff" ? { channel: "admin-pwa" } : {}),
   }).lean();
+  const subs = pendingSubscriptions(records.filter((sub) => !presence.isViewing(p.tenantId, String(sub.subjectId), p.conversationId)), delivered);
   // Limitar salida concurrente, no mantener una conexión HTTP abierta del visitante.
   for (let i = 0; i < subs.length; i += 10) {
-    await Promise.all(
-      subs.slice(i, i + 10).map(async (sub) => {
-        if (
-          presence.isViewing(
-            p.tenantId,
-            String(sub.subjectId),
-            p.conversationId,
-          )
-        )
-          return;
+    await deliverBatch(subs.slice(i, i + 10), async (sub) => {
         try {
           await webpush.sendNotification(
             {
@@ -86,20 +83,22 @@ async function deliver(p: Job) {
                   : p.kind === "new" ? "Nueva conversación" : "Nuevo mensaje",
               body: "Abrí KBchat para responder.",
               conversationId: p.conversationId,
+              notificationId,
               url,
             }),
-            { timeout: 10000 },
+            { timeout: 10000, topic: notificationId.slice(0, 32) },
           );
         } catch (e) {
           if ([404, 410].includes((e as { statusCode: number }).statusCode))
-            await PushSubscription.deleteOne({
-              _id: sub._id,
+            await PushSubscription.deleteMany({
+              endpoint: sub.endpoint,
               tenantId: c.tenantId,
             });
           else throw e;
+          return;
         }
-      }),
-    );
+        await NotificationJob.updateOne(jobKey, { $addToSet: { deliveredEndpointHashes: endpointHash(sub.endpoint!) } });
+      });
   }
 }
 async function drain() {
@@ -138,7 +137,7 @@ async function drain() {
         kind: job.kind as Job["kind"],
         recipientId: job.recipientId ? String(job.recipientId) : undefined,
         senderKind: job.senderKind || undefined,
-      });
+      }, key, job.deliveredEndpointHashes || [], String(job._id));
       await NotificationJob.updateOne(key, {
         $set: { state: "done", expiresAt: new Date(Date.now() + 86400000) },
         $unset: { lockId: 1, lockedUntil: 1 },
@@ -182,24 +181,32 @@ export async function initPush() {
 }
 export async function notify(p: Job) {
   if (!enabled || stopping) return;
-  await NotificationJob.create({
+  const eventKey = notificationEventKey(p.kind, p.messageId);
+  const record = {
     tenantId: oid(p.tenantId),
     conversationId: oid(p.conversationId),
     kind: p.kind,
     recipientId: p.recipientId ? oid(p.recipientId) : undefined,
     senderKind: p.senderKind,
     expiresAt: new Date(Date.now() + 7 * 86400000),
-  });
+  };
+  if (eventKey) {
+    try {
+      await NotificationJob.updateOne({ tenantId: record.tenantId, eventKey }, { $setOnInsert: { ...record, eventKey } }, { upsert: true });
+    } catch (error) {
+      if ((error as {code?: number}).code !== 11000) throw error;
+    }
+  } else await NotificationJob.create(record);
   kick();
 }
 export async function subscribe(
   a: Actor,
-  p: { endpoint: string; keys: { p256dh: string; auth: string } },
+  p: { endpoint: string; keys: { p256dh: string; auth: string }; channel?: "admin-pwa" | "customer-web" },
 ) {
   if (!enabled) throw Error("Push no configurado");
   await PushSubscription.updateOne(
     { ...scope(a), subjectId: oid(a.subjectId), endpoint: p.endpoint },
-    { $set: { keys: p.keys, kind: a.kind } },
+    { $set: { keys: p.keys, kind: a.kind, ...(p.channel ? { channel: p.channel } : {}) } },
     { upsert: true },
   );
 }

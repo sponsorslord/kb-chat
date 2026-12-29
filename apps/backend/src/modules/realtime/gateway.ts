@@ -182,6 +182,7 @@ export class RealtimeGateway
           tenantId: a.tenantId,
           conversationId: p.conversationId,
           kind: "message",
+          messageId: result.message._id,
           senderKind: a.kind,
         }).catch(() => {});
       }
