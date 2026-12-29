@@ -8,6 +8,8 @@ import {
   UnauthorizedException,
   ForbiddenException,
   Param,
+  Header,
+  HttpCode,
 } from "@nestjs/common";
 import type { Request, Response } from "express";
 import bcrypt from "bcryptjs";
@@ -129,6 +131,26 @@ export class AuthController {
   }
   @Get("me") async me(@Req() req: Request) {
     return account(await auth(req));
+  }
+  // Anonymous visitors are expected when opening the CRM or chat. Keep /me
+  // protected, but offer a non-error session check that can renew expired cookies.
+  @Post("session")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  async session(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    let actor: Actor;
+    try {
+      actor = await auth(req);
+    } catch (error) {
+      if (!(error instanceof UnauthorizedException)) throw error;
+      try {
+        actor = await rotate(req, res);
+      } catch (error) {
+        if (!(error instanceof UnauthorizedException)) throw error;
+        return { session: null };
+      }
+    }
+    return { session: await account(actor) };
   }
   @Post("refresh") async refresh(
     @Req() req: Request,

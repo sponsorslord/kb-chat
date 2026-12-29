@@ -221,6 +221,24 @@ describe.runIf(run)("API y WebSockets con MongoDB y Socket.IO reales", () => {
       (await request("/conversations/" + convA, "GET", undefined, b)).status,
     ).toBe(404);
   });
+  it("comprueba una sesión anónima, conserva una válida y renueva una vencida", async () => {
+    const anonymous = await request("/auth/session", "POST", {});
+    expect(anonymous.status).toBe(200);
+    expect(await anonymous.json()).toEqual({ session: null });
+    expect((await request("/auth/me")).status).toBe(401);
+    const current = await request("/auth/session", "POST", {}, a);
+    expect(current.status).toBe(200);
+    expect((await current.json()).session.actor.tenantId).toBe(tenantA);
+    const refreshOnly = a.split("; ").filter((c) => c.startsWith("kb_refresh_staff=")).join("; ");
+    const renewed = await request("/auth/session", "POST", {}, refreshOnly);
+    expect(renewed.status).toBe(200);
+    expect((await renewed.json()).session.actor.tenantId).toBe(tenantA);
+    a = cookieOf(renewed);
+    expect(a).toContain("kb_access_staff=");
+    const publicSession = await request("/auth/session", "POST", {}, customerA, true);
+    expect(publicSession.status).toBe(200);
+    expect((await publicSession.json()).session.actor.kind).toBe("customer");
+  });
   it("clientes no leen conversaciones ajenas ni notas internas", async () => {
     expect(
       (

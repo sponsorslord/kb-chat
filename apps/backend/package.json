@@ -8,7 +8,7 @@
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "test": "vitest run src/validation.test.ts src/runtime.test.ts src/attachments.test.ts",
+    "test": "vitest run src/validation.test.ts src/runtime.test.ts src/attachments.test.ts src/auth.test.ts",
     "seed": "tsx src/seed.ts",
     "load": "tsx src/load.ts",
     "test:integration": "vitest run src/integration.test.ts"

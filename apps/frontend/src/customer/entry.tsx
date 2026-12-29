@@ -67,12 +67,8 @@ function ChatPage({ tenant, profilePath }: { tenant: Tenant; profilePath: string
   const me = useQuery({
     queryKey: ["visitor", tenant.slug],
     queryFn: async () => {
-      try {
-        const s = await client.request<Session>("/auth/me");
-        return s.tenant.slug === tenant.slug ? s : null;
-      } catch {
-        return null;
-      }
+      const s = await client.session();
+      return s?.tenant.slug === tenant.slug ? s : null;
     },
     staleTime: Infinity,
   });
@@ -83,11 +79,14 @@ function ChatPage({ tenant, profilePath }: { tenant: Tenant; profilePath: string
   const [pushStatus, setPushStatus] = useState("");
   const [pushError, setPushError] = useState<unknown>();
   const identified = useMutation({
-    mutationFn: () =>
-      client.post<Session & { conversation: Conversation }>(
+    mutationFn: async () => {
+      const result = await client.post<Session & { conversation: Conversation }>(
         "/auth/visitor/" + tenant.slug,
         { name, email, phone },
-      ),
+      );
+      await client.confirmSession(result);
+      return result;
+    },
     onSuccess: (r) => {
       q.setQueryData(["visitor", tenant.slug], r);
       setSelected(r.conversation._id);
@@ -173,6 +172,8 @@ function ChatPage({ tenant, profilePath }: { tenant: Tenant; profilePath: string
       <div className="public-chat-shell">
         {me.isPending ? (
           <Loading />
+        ) : me.isError ? (
+          <ErrorState error={me.error} retry={() => void me.refetch()} />
         ) : !me.data ? (
           <div className="visitor-card">
             <div className="visitor-icon">

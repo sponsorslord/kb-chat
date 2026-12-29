@@ -86,8 +86,10 @@ function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const login = useMutation({
-    mutationFn: () =>
-      client.post<Session>("/auth/login", { slug, email, password }),
+    mutationFn: async () => {
+      const result = await client.post<Session>("/auth/login", { slug, email, password });
+      return client.confirmSession(result);
+    },
     onSuccess: (s) => q.setQueryData(["session"], s),
   });
   return (
@@ -1275,18 +1277,14 @@ function SettingsPage({ session }: { session: Session }) {
 function App() {
   const session = useQuery({
     queryKey: ["session"],
-    queryFn: async () => {
-      try {
-        return await client.request<Session>("/auth/me");
-      } catch {
-        return null;
-      }
-    },
+    queryFn: client.session,
     retry: false,
     staleTime: Infinity,
   });
   return session.isPending ? (
     <Loading />
+  ) : session.isError ? (
+    <ErrorState error={session.error} retry={() => void session.refetch()} />
   ) : session.data ? (
     <Dashboard session={session.data} />
   ) : (

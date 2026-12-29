@@ -37,7 +37,8 @@ export function makeClient(surface: Surface, tenantSlug?: () => string) {
       response.status === 401 &&
       retry &&
       !path.startsWith("/auth/refresh") &&
-      !path.startsWith("/auth/login")
+      !path.startsWith("/auth/login") &&
+      !path.startsWith("/auth/session")
     ) {
       refreshing ||= fetch(apiUrl + "/api/auth/refresh", {
         method: "POST",
@@ -74,6 +75,14 @@ export function makeClient(surface: Surface, tenantSlug?: () => string) {
     request<T>(path, { method: "POST", body: JSON.stringify(data) });
   const patch = <T>(path: string, data: unknown) =>
     request<T>(path, { method: "PATCH", body: JSON.stringify(data) });
+  const session = async () =>
+    (await post<{ session: Session | null }>("/auth/session")).session;
+  const confirmSession = async (expected: Session) => {
+    const current = await session();
+    if (!current || current.actor.subjectId !== expected.actor.subjectId || current.actor.tenantId !== expected.actor.tenantId || current.actor.kind !== expected.actor.kind)
+      throw new Error("No se pudo guardar la sesión. Revisá que el navegador permita las cookies y que el servidor esté configurado para el dominio del frontend.");
+    return current;
+  };
   const socket = (): Socket<ServerEvents, ClientEvents> =>
     io(apiUrl, {
       withCredentials: true,
@@ -151,6 +160,8 @@ export function makeClient(surface: Surface, tenantSlug?: () => string) {
     request,
     post,
     patch,
+    session,
+    confirmSession,
     socket,
     upload,
     download,
