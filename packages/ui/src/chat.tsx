@@ -19,6 +19,7 @@ import type {
 } from "@kb/shared-types";
 import { Button, Empty, ErrorState, Loading, dateLabel } from "./index";
 import type { Client, Surface } from "./client";
+import { followMessageListResize, scrollMessagesToEnd } from "./chat-scroll";
 export type ChatSocket = Socket<ServerEvents, ClientEvents>;
 export function useConnection(client: Client, enabled: boolean) {
   const [socket, setSocket] = useState<ChatSocket | null>(null);
@@ -26,6 +27,7 @@ export function useConnection(client: Client, enabled: boolean) {
   const q = useQueryClient();
   useEffect(() => {
     if (!enabled) return;
+    let disposed = false;
     const s = client.socket();
     setSocket(s);
     const connected = () => {
@@ -41,10 +43,11 @@ export function useConnection(client: Client, enabled: boolean) {
     });
     const refresh = async () => {
       try {
-        await client.post("/auth/refresh");
-        if (!s.connected) s.connect();
+        if (await client.session(true) && !disposed) {
+          if (!s.connected) s.connect();
+        } else if (!disposed) setOnline(false);
       } catch {
-        setOnline(false);
+        if (!disposed) setOnline(false);
       }
     };
     const interval = setInterval(() => {
@@ -65,6 +68,7 @@ export function useConnection(client: Client, enabled: boolean) {
     });
     s.connect();
     return () => {
+      disposed = true;
       clearInterval(interval);
       s.disconnect();
       setSocket(null);
@@ -97,6 +101,7 @@ export function Chat({
   const [pending, setPending] = useState<SendMessage | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
+  const messageList = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const lastTyping = useRef(0);
   const delivered = useRef(new Set<string>());
@@ -191,8 +196,17 @@ export function Chat({
     };
   }, [socket, conversationId, q, online]);
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "end" });
-  }, [conversationId, messages.at(-1)?._id]);
+    if (surface === "customer" && messageList.current) {
+      scrollMessagesToEnd(messageList.current);
+    } else {
+      bottom.current?.scrollIntoView({ block: "end" });
+    }
+  }, [surface, conversationId, messages.at(-1)?._id]);
+  useEffect(() => {
+    const list = messageList.current;
+    if (surface !== "customer" || !list || !window.matchMedia("(max-width: 760px), (hover: none) and (pointer: coarse) and (max-width: 1024px)").matches) return;
+    return followMessageListResize(list);
+  }, [surface, conversationId]);
   const mark = () => {
     if (!socket?.connected) return;
     for (const m of messages) {
@@ -284,7 +298,7 @@ export function Chat({
   };
   return (
     <div className="chat-body">
-      <div className="message-scroll" role="log" aria-live="polite">
+      <div ref={messageList} className="message-scroll" role="log" aria-live="polite">
         {h.isPending ? (
           <Loading />
         ) : h.isError ? (

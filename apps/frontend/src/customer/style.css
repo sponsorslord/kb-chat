@@ -210,7 +210,79 @@
   }
 }
 @media (max-width: 760px), (hover: none) and (pointer: coarse) and (max-width: 1024px) {
-  .public-chat { position: fixed; inset-inline: 0; top: var(--kb-viewport-top, 0px); height: var(--kb-viewport-height, 100dvh); }
+  /* Keep Safari from scrolling the outer document to a focused message field.
+     Only the form / message list inside the visible chat may scroll. */
+  html.public-chat-open, html.public-chat-open body {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+  .public-chat {
+    position: fixed;
+    inset-inline: 0;
+    top: var(--kb-viewport-top, 0px);
+    height: var(--kb-viewport-height, 100dvh);
+    overflow: hidden;
+  }
+  .public-chat-header { flex: 0 0 auto; }
   .public-thread { min-height: 0; }
+
+  /* Avoid nested percentage heights: Safari can resolve them against a
+     stale layout viewport while the software keyboard is animating. Give
+     every flexible row a zero basis and let the composer occupy the last row. */
+  .public-chat--conversation .public-chat-shell {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    flex: 1 1 0px;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+  .public-chat--conversation .public-thread {
+    flex: 1 1 0px;
+    height: auto;
+    min-height: 0;
+    width: 100%;
+    max-width: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .public-chat--conversation .public-thread-head { flex: 0 0 auto; }
+  .public-chat--conversation .chat-body {
+    flex: 1 1 0px;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .public-chat--conversation .message-scroll {
+    flex: 1 1 0px;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: 12px;
+  }
+  .public-chat--conversation .message-scroll > * { flex-shrink: 0; }
+  .public-chat--conversation .composer {
+    flex: 0 0 auto;
+    margin-top: auto;
+    padding: 6px 8px max(6px, env(safe-area-inset-bottom));
+  }
+  /* No branding row below the input while a conversation is open. */
+  .public-chat--conversation .public-powered,
   :root[data-keyboard-open="true"] .public-powered { display: none; }
+  :root[data-keyboard-open="true"] .public-chat--conversation .public-thread-head {
+    display: none;
+  }
+  :root[data-keyboard-open="true"] .public-chat--conversation .composer {
+    padding-bottom: 4px;
+  }
+  :root[data-keyboard-open="true"] .public-chat--conversation .push-banner {
+    display: none;
+  }
+  .public-chat--conversation .new-chat {
+    flex: 0 0 auto;
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
 }

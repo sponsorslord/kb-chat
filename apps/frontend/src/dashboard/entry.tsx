@@ -58,6 +58,7 @@ import type {
 import "./style.css";
 import { ProfileImageInput } from "./profile-image";
 import { AdminBrand, InstallAdminApp } from "./pwa-ui";
+import { standalone } from "./pwa";
 const client = makeClient("staff");
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: 10000 } },
@@ -82,12 +83,11 @@ const nav = [
 ];
 function Login() {
   const q = useQueryClient();
-  const [slug, setSlug] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const login = useMutation({
     mutationFn: async () => {
-      const result = await client.post<Session>("/auth/login", { slug, email, password });
+      const result = await client.post<Session>("/auth/login", { email, password, installed: standalone() });
       return client.confirmSession(result);
     },
     onSuccess: (s) => q.setQueryData(["session"], s),
@@ -123,15 +123,6 @@ function Login() {
           </div>
           <h1>Ingresá a tu equipo</h1>
           <p className="muted">Accedé a tu espacio de atención.</p>
-          <Field label="Empresa (slug)">
-            <Input
-              value={slug}
-              onChange={(e) => setSlug(e.target.value)}
-              autoComplete="organization"
-              placeholder="mi-empresa"
-              required
-            />
-          </Field>
           <Field label="Email">
             <Input
               type="email"
@@ -1304,13 +1295,14 @@ function SettingsPage({ session }: { session: Session }) {
 function App() {
   const session = useQuery({
     queryKey: ["session"],
-    queryFn: client.session,
+    queryFn: () => client.session(),
     retry: false,
     staleTime: Infinity,
+    refetchOnWindowFocus: "always",
   });
   return session.isPending ? (
     <Loading />
-  ) : session.isError ? (
+  ) : session.isError && !session.data ? (
     <ErrorState error={session.error} retry={() => void session.refetch()} />
   ) : session.data ? (
     <Dashboard session={session.data} />

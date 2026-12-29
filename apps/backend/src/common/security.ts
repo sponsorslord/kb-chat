@@ -12,6 +12,7 @@ import { env, allowedOrigin, customerOriginMatches, sessionCookieOptions } from 
 import { Customer, Session, Tenant, User, oid } from "../infrastructure/models";
 import type { Role } from "@kb/shared-types";
 import { rateLimiter } from "./runtime";
+import { ACCESS_MS, sessionPolicy } from "./session-policy";
 export type Actor = {
   tenantId: string;
   subjectId: string;
@@ -132,16 +133,8 @@ export const auth = async (req: Request) => {
   return a;
 };
 const cookieOpts = sessionCookieOptions(env.prod, env.crossSiteCookies);
-export async function issue(actor: Actor, res: Response) {
+function writeSessionCookies(actor: Actor, res: Response, refresh: string, refreshMs: number) {
   const suffix = cookieSuffix(actor.kind, actor.tenantSlug);
-  const refresh = bits();
-  await Session.create({
-    tenantId: oid(actor.tenantId),
-    subjectId: oid(actor.subjectId),
-    kind: actor.kind,
-    hash: hash(refresh),
-    expiresAt: new Date(Date.now() + 30 * 86400000),
-  });
   res.cookie(
     "kb_access_" + suffix,
     jwt.sign(actor, env.secret, {
@@ -149,14 +142,27 @@ export async function issue(actor: Actor, res: Response) {
       issuer: "kb-chat",
       expiresIn: "15m",
     }),
-    { ...cookieOpts, maxAge: 15 * 60000 },
+    { ...cookieOpts, maxAge: ACCESS_MS },
   );
   res.cookie("kb_refresh_" + suffix, refresh, {
     ...cookieOpts,
-    maxAge: 30 * 86400000,
+    maxAge: refreshMs,
   });
 }
-export async function rotate(req: Request, res: Response) {
+export async function issue(actor: Actor, res: Response, installed = false) {
+  const refresh = bits();
+  const policy = sessionPolicy(actor.kind, installed);
+  await Session.create({
+    tenantId: oid(actor.tenantId),
+    subjectId: oid(actor.subjectId),
+    kind: actor.kind,
+    mode: policy.mode,
+    hash: hash(refresh),
+    expiresAt: new Date(Date.now() + policy.refreshMs),
+  });
+  writeSessionCookies(actor, res, refresh, policy.refreshMs);
+}
+export async function rotate(req: Request, res: Response, installed = false) {
   const kind = surface(req);
   const slug = req.header("x-kb-tenant-slug");
   const suffix = cookieSuffix(kind, slug);
@@ -177,9 +183,15 @@ export async function rotate(req: Request, res: Response) {
     jwt.sign(actor, env.secret, { issuer: "kb-chat", expiresIn: "1m" }),
   );
   await assertActorOrigin(current, req.get("origin"), slug);
-  const consumed = await Session.deleteOne({ _id: old._id, hash: hash(r) });
-  if (!consumed.deletedCount) throw new UnauthorizedException("Sesión rotada");
-  await issue(current, res);
+  const refresh = bits();
+  const policy = sessionPolicy(kind, installed, old.mode || undefined);
+  // Atomic rotation avoids deleting a valid session before its replacement
+  // is saved. Only one request can consume the same refresh token.
+  const consumed = await Session.updateOne({ _id: old._id, hash: hash(r), expiresAt: { $gt: new Date() } }, {
+    $set: { hash: hash(refresh), mode: policy.mode, expiresAt: new Date(Date.now() + policy.refreshMs) },
+  });
+  if (!consumed.modifiedCount) throw new UnauthorizedException("Sesión rotada");
+  writeSessionCookies(current, res, refresh, policy.refreshMs);
   return current;
 }
 export async function logout(req: Request, res: Response) {

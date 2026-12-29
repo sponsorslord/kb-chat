@@ -17,7 +17,10 @@ export const apiUrl = (
   import.meta.env.VITE_API_URL || "http://localhost:4000"
 ).replace(/\/$/, "");
 export function makeClient(surface: Surface, tenantSlug?: () => string) {
-  let refreshing: Promise<boolean> | null = null;
+  let restoring: Promise<Session | null> | null = null;
+  const installed = () => surface === "staff" && typeof window !== "undefined" && (
+    window.matchMedia?.("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
+  );
   const raw = async (
     path: string,
     options: RequestInit = {},
@@ -40,20 +43,7 @@ export function makeClient(surface: Surface, tenantSlug?: () => string) {
       !path.startsWith("/auth/login") &&
       !path.startsWith("/auth/session")
     ) {
-      refreshing ||= fetch(apiUrl + "/api/auth/refresh", {
-        method: "POST",
-        credentials: "include",
-        headers: {
-          "Content-Type": "application/json",
-          "X-KB-Surface": surface,
-          ...(tenantSlug ? { "X-KB-Tenant-Slug": tenantSlug() } : {}),
-        },
-      })
-        .then((r) => r.ok)
-        .finally(() => {
-          refreshing = null;
-        });
-      if (await refreshing) return raw(path, options, false);
+      if (await session(true)) return raw(path, options, false);
     }
     if (!response.ok) {
       let error: string = "No se pudo completar la solicitud";
@@ -75,8 +65,32 @@ export function makeClient(surface: Surface, tenantSlug?: () => string) {
     request<T>(path, { method: "POST", body: JSON.stringify(data) });
   const patch = <T>(path: string, data: unknown) =>
     request<T>(path, { method: "PATCH", body: JSON.stringify(data) });
-  const session = async () =>
-    (await post<{ session: Session | null }>("/auth/session")).session;
+  const session = (renew = false): Promise<Session | null> => {
+    if (restoring) return restoring;
+    const getSession = async () => {
+      const body = { installed: installed(), renew };
+      const result = await post<{ session: Session | null }>("/auth/session", body);
+      if (result.session || !renew) return result.session;
+      // Another tab using an older browser may have just rotated the cookie.
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      return (await post<{ session: Session | null }>("/auth/session", { ...body, renew: false })).session;
+    };
+    // Serialize refresh across tabs when Web Locks is available; all calls
+    // within this client (HTTP, socket reconnect and session check) share a promise.
+    const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+    const task = async (): Promise<Session | null> => {
+      if (!locks?.request) return getSession();
+      try {
+        return await locks.request("kb-session-" + surface + (tenantSlug?.() || ""), getSession);
+      } catch (error) {
+        if (error instanceof DOMException && (error.name === "SecurityError" || error.name === "NotSupportedError")) return getSession();
+        throw error;
+      }
+    };
+    const shared = task().finally(() => { restoring = null; });
+    restoring = shared;
+    return shared;
+  };
   const confirmSession = async (expected: Session) => {
     const current = await session();
     if (!current || current.actor.subjectId !== expected.actor.subjectId || current.actor.tenantId !== expected.actor.tenantId || current.actor.kind !== expected.actor.kind)

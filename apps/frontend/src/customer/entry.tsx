@@ -64,6 +64,10 @@ function CompanyLogo({ tenant }: { tenant: Tenant }) {
 function ChatPage({ tenant, profilePath }: { tenant: Tenant; profilePath: string }) {
   const q = useQueryClient();
   const navigate = useNavigate();
+  useEffect(() => {
+    document.documentElement.classList.add("public-chat-open");
+    return () => document.documentElement.classList.remove("public-chat-open");
+  }, []);
   const me = useQuery({
     queryKey: ["visitor", tenant.slug],
     queryFn: async () => {
@@ -122,7 +126,7 @@ function ChatPage({ tenant, profilePath }: { tenant: Tenant; profilePath: string
     }
   }, [me.data, list.data, selected]);
   return (
-    <main className="public-chat">
+    <main className={"public-chat" + (me.data && selected && c.data ? " public-chat--conversation" : "")}>
       <header className="public-chat-header">
         <Button
           variant="ghost"

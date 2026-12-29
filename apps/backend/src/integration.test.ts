@@ -64,9 +64,8 @@ let tenantA = "",
   convB = "",
   convA2 = "";
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function login(slug: string, email: string) {
+async function login(email: string) {
   const r = await request("/auth/login", "POST", {
-    slug,
     email,
     password: "IntegrationPass2026!",
   });
@@ -131,7 +130,7 @@ describe.runIf(run)("API y WebSockets con MongoDB y Socket.IO reales", () => {
       {
         tenantId: ta._id,
         name: "Owner A",
-        email: "owner@test.invalid",
+        email: "owner-a@test.invalid",
         role: "owner",
         passwordHash,
       },
@@ -145,7 +144,7 @@ describe.runIf(run)("API y WebSockets con MongoDB y Socket.IO reales", () => {
       {
         tenantId: tb._id,
         name: "Owner B",
-        email: "owner@test.invalid",
+        email: "owner-b@test.invalid",
         role: "owner",
         passwordHash,
       },
@@ -161,9 +160,9 @@ describe.runIf(run)("API y WebSockets con MongoDB y Socket.IO reales", () => {
       if (i === 59) throw Error("API no inició");
       await delay(500);
     }
-    a = await login(slugA, "owner@test.invalid");
-    b = await login(slugB, "owner@test.invalid");
-    agent = await login(slugA, "agent@test.invalid");
+    a = await login("owner-a@test.invalid");
+    b = await login("owner-b@test.invalid");
+    agent = await login("agent@test.invalid");
     const ca = await visitor(slugA, "Cliente A");
     customerA = ca.cookie;
     convA = ca.id;

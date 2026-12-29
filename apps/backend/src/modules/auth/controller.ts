@@ -24,8 +24,9 @@ import {
   parse,
   limit,
   resolveTenant,
+  surface,
 } from "../../common/security";
-import { login, visitor, slug } from "@kb/validations";
+import { login, visitor, slug, restoreSession } from "@kb/validations";
 import { createConversation, customerSafe } from "../conversations/service";
 import { emitConversation } from "../realtime/gateway";
 import { notify } from "../notifications/service";
@@ -59,29 +60,34 @@ export class AuthController {
       throw new ForbiddenException();
     await limit("login:" + req.ip, 12, 60);
     const p = parse(login, raw);
-    const t = await Tenant.findOne({ slug: p.slug, status: "active" }).lean();
-    const u = t
-      ? await User.findOne({
-          tenantId: t._id,
-          email: p.email.toLowerCase(),
-          status: "active",
-        })
-          .select("+passwordHash")
-          .lean()
-      : null;
+    // Never choose one of several legacy accounts with the same email.
+    // All new accounts reserve a globally unique normalized login email.
+    const matches = await User.find({ email: p.email }).select("+passwordHash +loginEmail").limit(2).lean();
+    const u = matches.length === 1 ? matches[0] : null;
     if (
       !u ||
+      u.status !== "active" ||
       !u.passwordHash ||
       !(await bcrypt.compare(p.password, u.passwordHash))
     )
       throw new UnauthorizedException("Credenciales incorrectas");
+    const t = await Tenant.findOne({ _id: u.tenantId, status: "active" }).lean();
+    if (!t) throw new UnauthorizedException("Credenciales incorrectas");
+    if (!u.loginEmail) {
+      try {
+        await User.updateOne({ _id: u._id, tenantId: u.tenantId }, { $set: { loginEmail: p.email } });
+      } catch (error) {
+        if ((error as { code?: number }).code === 11000) throw new UnauthorizedException("Credenciales incorrectas");
+        throw error;
+      }
+    }
     const a: Actor = {
-      tenantId: String(t!._id),
+      tenantId: String(t._id),
       subjectId: String(u._id),
       kind: "staff",
       role: u.role as Actor["role"],
     };
-    await issue(a, res);
+    await issue(a, res, p.installed);
     return account(a);
   }
   @Post("visitor/:slug") async visitor(
@@ -137,14 +143,24 @@ export class AuthController {
   @Post("session")
   @HttpCode(200)
   @Header("Cache-Control", "no-store")
-  async session(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+  async session(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Body() raw?: unknown) {
+    const options = parse(restoreSession, raw ?? {});
+    // Open an installed CRM with a renewed, long-lived session even if its
+    // existing access cookie is still valid (e.g. just installed the PWA).
+    if (options.renew || (options.installed && surface(req) === "staff")) {
+      try {
+        return { session: await account(await rotate(req, res, options.installed)) };
+      } catch (error) {
+        if (!(error instanceof UnauthorizedException)) throw error;
+      }
+    }
     let actor: Actor;
     try {
       actor = await auth(req);
     } catch (error) {
       if (!(error instanceof UnauthorizedException)) throw error;
       try {
-        actor = await rotate(req, res);
+        actor = await rotate(req, res, options.installed);
       } catch (error) {
         if (!(error instanceof UnauthorizedException)) throw error;
         return { session: null };
@@ -155,8 +171,9 @@ export class AuthController {
   @Post("refresh") async refresh(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
+    @Body() raw?: unknown,
   ) {
-    return account(await rotate(req, res));
+    return account(await rotate(req, res, parse(restoreSession, raw ?? {}).installed));
   }
   @Post("logout") async logout(
     @Req() req: Request,

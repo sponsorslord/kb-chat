@@ -56,14 +56,18 @@ export class UsersController {
     if (a.role !== "owner" && p.role === "admin")
       throw new ForbiddenException();
     const email = p.email.toLowerCase();
-    if (await User.exists({ ...scope(a), email }))
+    if (await User.exists({ email }))
       throw new BadRequestException("Email ya registrado");
     const u = await User.create({
       ...scope(a),
       name: p.name,
       email,
+      loginEmail: email,
       role: p.role,
       passwordHash: await bcrypt.hash(p.password, 12),
+    }).catch((error) => {
+      if ((error as { code?: number }).code === 11000) throw new BadRequestException("Email ya registrado");
+      throw error;
     });
     await AdminAudit.create({
       ...scope(a),

@@ -21,7 +21,7 @@ async function run() {
     ["api", "app", "www"].includes(slug)
   )
     throw Error("Slug inválido o reservado");
-  const email = (process.env.SEED_OWNER_EMAIL || "owner@demo.kb").toLowerCase();
+  const email = (process.env.SEED_OWNER_EMAIL || "owner@demo.kb").trim().toLowerCase();
   const password =
     process.env.SEED_OWNER_PASSWORD || (env.prod ? "" : "DemoPass2026!");
   if (password.length < 12)
@@ -57,10 +57,12 @@ async function run() {
     { upsert: true, new: true },
   );
   const tenantId = tenant!._id;
+  if (await User.exists({ email, tenantId: { $ne: tenantId } })) throw Error("El email del owner ya está asociado a otra empresa");
   const passwordHash = await bcrypt.hash(password, 12);
   const owner = await User.findOneAndUpdate(
     { tenantId, email },
     {
+      $set: { loginEmail: email },
       $setOnInsert: {
         name: "Owner",
         tenantId,
@@ -77,10 +79,12 @@ async function run() {
       ["Lucía Torres", "lucia@demo.kb"],
       ["Mateo Costa", "mateo@demo.kb"],
     ]) {
+      if (await User.exists({ email: mail, tenantId: { $ne: tenantId } })) throw Error("El email del agente ya está asociado a otra empresa");
       agents.push(
         await User.findOneAndUpdate(
           { tenantId, email: mail },
           {
+            $set: { loginEmail: mail },
             $setOnInsert: {
               name,
               role: "agent",

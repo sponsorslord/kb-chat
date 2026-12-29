@@ -2,9 +2,14 @@ import { z } from "zod";
 export const id = z.string().regex(/^[a-f0-9]{24}$/i, "ID inválido");
 export const slug = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/);
 export const login = z.object({
-  slug,
-  email: z.string().email().max(254),
+  slug: slug.optional(), // tolerate older frontend builds; email determines the tenant
+  email: z.string().trim().email().max(254).toLowerCase(),
   password: z.string().min(8).max(128),
+  installed: z.boolean().optional().default(false),
+});
+export const restoreSession = z.object({
+  installed: z.boolean().optional().default(false),
+  renew: z.boolean().optional().default(false),
 });
 export const visitor = z.object({
   name: z.string().trim().min(2).max(100),
@@ -34,7 +39,7 @@ export const conversationPatch = z
 export const note = z.object({ content: z.string().trim().min(1).max(4000) });
 export const invite = z.object({
   name: z.string().trim().min(2).max(100),
-  email: z.string().email().max(254),
+  email: z.string().trim().email().max(254).toLowerCase(),
   password: z.string().min(12).max(128),
   role: z.enum(["admin", "agent"]),
 });

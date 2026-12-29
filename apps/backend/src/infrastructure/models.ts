@@ -26,6 +26,9 @@ const userSchema = new Schema(
     ...scoped,
     name: String,
     email: String,
+    // Partial unique reservation: legacy users are claimed on login without
+    // blocking server startup if old tenants happen to share an email.
+    loginEmail: { type: String, lowercase: true, trim: true, select: false },
     passwordHash: { type: String, select: false },
     role: { type: String, enum: ["owner", "admin", "agent"], required: true },
     avatar: String,
@@ -40,6 +43,8 @@ const userSchema = new Schema(
   opts,
 );
 userSchema.index({ tenantId: 1, email: 1 }, { unique: true });
+userSchema.index({ email: 1 });
+userSchema.index({ loginEmail: 1 }, { unique: true, partialFilterExpression: { loginEmail: { $type: "string" } } });
 const customerSchema = new Schema(
   {
     ...scoped,
@@ -134,6 +139,7 @@ const sessionSchema = new Schema(
     subjectId: { type: O, required: true },
     kind: { type: String, enum: ["staff", "customer"], required: true },
     hash: { type: String, required: true, unique: true },
+    mode: { type: String, enum: ["web", "pwa"] },
     expiresAt: { type: Date, required: true },
   },
   opts,
